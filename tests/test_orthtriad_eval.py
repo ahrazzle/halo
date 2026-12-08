@@ -593,6 +593,8 @@ class TestOrthTriadEvalCore(unittest.TestCase):
         self.assertEqual(m["mcnemar_exact_two_sided_p_q"], "1/137438953472")
         w = core.wilson_ci_95_exact(4, 37)
         self.assertEqual(w["rate_pct"], "10.81%")
+        self.assertEqual(w["wilson95_lo_pct"], "4.29%")
+        self.assertEqual(w["wilson95_hi_pct"], "24.71%")
 
     def test_10_submission_yaml_and_training_wrapper_contract(self) -> None:
         sub_path = REPO_ROOT / "competition" / "submission.yaml"

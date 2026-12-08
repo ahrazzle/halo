@@ -906,7 +906,7 @@ def wilson_ci_95_exact(k: int, n: int) -> dict[str, str]:
     z2 = WILSON_Z95_Q * WILSON_Z95_Q
     denom = Fraction(1, 1) + z2 / n
     center = (p + z2 / (2 * n)) / denom
-    rad_sq = (p * (1 - p) / n + z2 / (4 * n * n)) / (denom * denom)
+    rad_sq = z2 * (p * (1 - p) / n + z2 / (4 * n * n)) / (denom * denom)
     num_scaled = rad_sq.numerator * (WILSON_SCALE * WILSON_SCALE)
     rad_int = math.isqrt(num_scaled // rad_sq.denominator)
     if rad_int * rad_int * rad_sq.denominator < num_scaled:
