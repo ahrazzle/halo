@@ -826,6 +826,39 @@ class TestOrthTriadEvalCore(unittest.TestCase):
         self.assertEqual(ms["metrics_mean_std"]["firewall_error_code_none_lora_rate_pct"]["std_sample"], 0.0)
         self.assertEqual(ms["metrics_mean_std"]["wc_combined_lora_rate_pct"]["mean"], 0.0)
 
+    def test_14_verify_sha256sums_hf_hub_snapshot_symlinks_and_escape_rejection(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            hub_repo = Path(tmp) / "datasets--ahrazzle--demo"
+            blobs = hub_repo / "blobs"
+            snap = hub_repo / "snapshots" / "deadbeef"
+            blobs.mkdir(parents=True)
+            snap.mkdir(parents=True)
+
+            payload = b'{"prompt":[{"role":"user","content":"ok"}]}\n'
+            payload_sha = hashlib.sha256(payload).hexdigest()
+            blob_data = blobs / payload_sha
+            blob_data.write_bytes(payload)
+            os.symlink(os.path.relpath(blob_data, snap), snap / "offline_grpo_train.jsonl")
+
+            sums_bytes = f"{payload_sha}  offline_grpo_train.jsonl\n".encode("utf-8")
+            sums_sha = hashlib.sha256(sums_bytes).hexdigest()
+            blob_sums = blobs / sums_sha
+            blob_sums.write_bytes(sums_bytes)
+            os.symlink(os.path.relpath(blob_sums, snap), snap / "SHA256SUMS")
+
+            verified = core.verify_sha256sums(snap)
+            self.assertEqual(verified["offline_grpo_train.jsonl"], payload_sha)
+
+            # Escape symlink outside both snapshot and blobs MUST still fail closed.
+            outside = Path(tmp) / "outside_secret.txt"
+            outside.write_bytes(b"secret\n")
+            outside_sha = hashlib.sha256(b"secret\n").hexdigest()
+            os.symlink(outside, snap / "escape.txt")
+            blob_sums.write_bytes(f"{outside_sha}  escape.txt\n".encode("utf-8"))
+            with self.assertRaises(core.EvalError) as ctx:
+                core.verify_sha256sums(snap)
+            self.assertEqual(ctx.exception.code, "ERR_SHA256SUMS_PATH")
+
 
 if __name__ == "__main__":
     unittest.main()

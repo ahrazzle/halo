@@ -315,12 +315,32 @@ def load_required_chat_template(
 
 
 def verify_sha256sums(root: Path) -> dict[str, str]:
-    """Fail-closed SHA256SUMS verification rejecting path traversal and symlinks."""
+    """Fail-closed SHA256SUMS verification supporting HF Hub snapshot->blobs symlinks while rejecting path traversal."""
     root_resolved = root.resolve(strict=False)
-    sums_path = root_resolved / "SHA256SUMS"
-    _require(sums_path.is_file() and not sums_path.is_symlink(), "ERR_SHA256SUMS_MISSING", f"missing SHA256SUMS in {root_resolved}")
+    allowed_roots: list[Path] = [root_resolved]
+    if root_resolved.parent.name == "snapshots" and len(root_resolved.parents) >= 2:
+        hf_blobs_dir = (root_resolved.parents[1] / "blobs").resolve(strict=False)
+        if hf_blobs_dir.is_dir():
+            allowed_roots.append(hf_blobs_dir)
+
+    def _within_allowed(path_obj: Path) -> bool:
+        for base in allowed_roots:
+            try:
+                path_obj.relative_to(base)
+                return True
+            except ValueError:
+                continue
+        return False
+
+    sums_link = root_resolved / "SHA256SUMS"
+    sums_resolved = sums_link.resolve(strict=False)
+    _require(
+        sums_resolved.is_file() and _within_allowed(sums_resolved),
+        "ERR_SHA256SUMS_MISSING",
+        f"missing or unsafe SHA256SUMS in {root_resolved}",
+    )
     verified: dict[str, str] = {}
-    for ln in sums_path.read_text(encoding="utf-8").splitlines():
+    for ln in sums_resolved.read_text(encoding="utf-8").splitlines():
         stripped = ln.strip()
         if not stripped:
             continue
@@ -339,10 +359,7 @@ def verify_sha256sums(root: Path) -> dict[str, str]:
             f"unsafe path in SHA256SUMS: {rel_raw!r}",
         )
         target = (root_resolved / rel_path).resolve(strict=False)
-        try:
-            target.relative_to(root_resolved)
-        except ValueError as exc:
-            raise EvalError("ERR_SHA256SUMS_PATH", f"escaped root: {rel_raw!r}") from exc
+        _require(_within_allowed(target), "ERR_SHA256SUMS_PATH", f"escaped root: {rel_raw!r}")
         _require(target.is_file(), "ERR_SHA256SUMS_FILE_MISSING", f"missing file: {rel_raw!r}")
         actual = hashlib.sha256(target.read_bytes()).hexdigest()
         _require(
