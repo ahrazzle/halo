@@ -15,7 +15,7 @@ if str(EVAL_DIR) not in sys.path:
 from orthtriad_eval_core import materialize_hf_dataset_split  # noqa: E402
 
 DEFAULT_REPO = "ahrazzle/gemma-4-31b-orthtriad-offline-grpo-dataset"
-DEFAULT_REVISION = "2c8e8130ea5ea0c508cde8be83b949e5bfce39d7"
+DEFAULT_REVISION = "275894146cfce7e0020f6419c00c4883b9502cf0"
 DEFAULT_OUT = Path("data/gemma4_offline_grpo_train_t2t3_aug.jsonl")
 
 
