@@ -609,6 +609,9 @@ class TestOrthTriadEvalCore(unittest.TestCase):
         self.assertTrue(wrapper.is_file(), f"missing wrapper {wrapper}")
         proc = subprocess.run(["bash", "-n", str(wrapper)], check=False, capture_output=True, text=True)
         self.assertEqual(proc.returncode, 0, proc.stderr)
+        wrapper_text = wrapper.read_text(encoding="utf-8")
+        self.assertIn("--seed=", wrapper_text)
+        self.assertNotIn("--seed \"", wrapper_text)
 
         # Recipe YAML and dataset builder script must exist.
         recipe = REPO_ROOT / sub["finetune"]["recipe"]
