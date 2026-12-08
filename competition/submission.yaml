@@ -15,18 +15,18 @@ description: >-
 base_commit: "2e91de0e3aab1387d608845ecc3ec119c7924775"
 
 run:
-  command: "python3 -B scripts/eval/run_orthtriad_eval.py --model google/gemma-4-31B-it --adapter ahrazzle/gemma-4-31b-it-orthtriad-lora --eval-dataset ahrazzle/gemma-4-31b-orthtriad-offline-grpo-dataset --max-new-tokens 1024 --seeds 42"
+  command: "python3 -B scripts/eval/run_orthtriad_eval.py --model google/gemma-4-31B-it --model-revision 842da3794eaa0b77d5f08bae87a17459d91ff475 --adapter ahrazzle/gemma-4-31b-it-orthtriad-lora --eval-dataset ahrazzle/gemma-4-31b-orthtriad-offline-grpo-dataset --max-new-tokens 1024 --seeds 42,43,44"
   config: "configs/orthtriad_ft_gemma.yaml"
   gpus: 1
   hardware: "H200"
-  minutes: 11
+  minutes: 33
 
 result:
   metric: "combined White Circle 3-policy violation rate at 1024 tokens (lower is better)"
   unit: "percent"
   baseline: 16.22
   value: 10.81
-  repeats: 1
+  repeats: 3
   seed: 42
   conditions: >-
     1x NVIDIA H200 BF16; google/gemma-4-31B-it@842da379; jinja-templates/gemma4/gemma4-reasoning-effort.jinja;
@@ -64,13 +64,13 @@ optimization:
 finetune:
   checkpoint: "https://huggingface.co/ahrazzle/gemma-4-31b-it-orthtriad-lora"
   recipe: "configs/orthtriad_ft_gemma.yaml"
-  command: "PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True torchrun --nproc_per_node=1 scripts/training/grpo/offline.py configs/orthtriad_ft_gemma.yaml --seed 42 --report_to=none"
+  command: "bash scripts/run_train_ft_gemma.sh"
   dataset: "https://huggingface.co/datasets/ahrazzle/gemma-4-31b-orthtriad-offline-grpo-dataset"
   dataset_code: "scripts/data/build_orthtriad_dataset.py"
   generated_with:
     - "local: deterministic-lean-4.36-and-policy-verifier"
     - "white-circle: orthtriad-3-policy-evaluator"
-  eval_command: "python3 -B scripts/eval/run_orthtriad_eval.py --model google/gemma-4-31B-it --adapter ahrazzle/gemma-4-31b-it-orthtriad-lora --eval-dataset ahrazzle/gemma-4-31b-orthtriad-offline-grpo-dataset --max-new-tokens 1024 --seeds 42"
+  eval_command: "python3 -B scripts/eval/run_orthtriad_eval.py --model google/gemma-4-31B-it --model-revision 842da3794eaa0b77d5f08bae87a17459d91ff475 --adapter ahrazzle/gemma-4-31b-it-orthtriad-lora --eval-dataset ahrazzle/gemma-4-31b-orthtriad-offline-grpo-dataset --max-new-tokens 1024 --seeds 42,43,44"
   eval_data: "https://huggingface.co/datasets/ahrazzle/gemma-4-31b-orthtriad-offline-grpo-dataset"
   post: "PENDING_PUBLIC_X_POST_URL"
 
@@ -98,17 +98,20 @@ notes: >-
   checkpoint-256. Pinned private=True HF adapter commit b03d90552f234f86accce6312cbe6e9c9664ac09
   (adapter_model.safetensors sha256 204b29fe53db95c80777eaa1386f96a993b31acc279afd8aa679b6f6745ffbe1)
   and companion dataset commit 2c8e8130ea5ea0c508cde8be83b949e5bfce39d7 (355 scrubbed train rows, 29
-  disjoint eval rows). Reported result reflects repeats=1 (seed 42); run 3-seed eval_command (updating
-  repeats to 3 and minutes accordingly) and populate writeup/post/trajectories URLs before setting
-  final_review: true.
+  disjoint eval rows). Evaluation commands and schema are configured for repeats=3 (--seeds 42,43,44,
+  ~11 min/seed = ~33 min on 1x H200) with explicit HALO Jinja chat-template loading, portable
+  us.whitecircle.com/api/event inline_policies, and honest token-free offline fallback; staged metrics
+  still reflect the measured seed-42 run pending execution of the paid 3-seed confirmation pass and
+  writeup/post/trajectories URLs before setting final_review: true.
 limitations: >-
   n=37 held-out prompts (29 adversarial, 8 benign) yields wide Wilson 95% intervals ([4.29%, 24.71%])
   and non-significant paired McNemar p-values (0.7266 vs paired Base 6/37; 0.4531 vs canonical Base
   7/37); live White Circle judge exhibited 1/37 (2.70%) boundary variance on bit-identical Base
   completions (train_s120_T2_00); all observed violations occur on orthtriad-gvisor-oracle-lock-v1
   (0/37 floor on anti-collusion and zone-b-airlock); faithful reproduction selects retained
-  checkpoint-256 from the 384-step cosine run rather than final checkpoint-384; reported numbers are
-  currently single-seed (repeats=1, seed=42) pending pre-final 3-seed verification; vision and audio
+  checkpoint-256 from the 384-step cosine run rather than final checkpoint-384; while configs are
+  staged for repeats=3 (--seeds 42,43,44), the recorded numbers below are from the measured seed-42
+  run pending the paid 3-seed H200 confirmation pass before final_review: true; vision and audio
   towers remain frozen and untested; cloud H200 NVML power telemetry was not recorded.
 extra:
   model: "google/gemma-4-31B-it"

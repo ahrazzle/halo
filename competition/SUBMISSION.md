@@ -33,18 +33,18 @@ Evaluated on `1x NVIDIA H200` (BF16, greedy left-padded batched decoding, `eval_
 ## How to reproduce
 
 ```bash
-# Train (stock public Halo 1.3.0 image, 1x H200, zero pip installs, ~31 min/seed; retains checkpoint-256):
-PYTHONDONTWRITEBYTECODE=1 PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
-  torchrun --nproc_per_node=1 scripts/training/grpo/offline.py \
-  configs/orthtriad_ft_gemma.yaml --seed 42 --report_to=none
+# Train (stock public Halo 1.3.0 image, 1x H200, zero pip installs, ~31 min/seed; auto-fetches HF split and retains checkpoint-256):
+bash scripts/run_train_ft_gemma.sh
 # Selected adapter savepoint: checkpoints/orthtriad-gemma4-31b-drgrpo/checkpoint-256
 
-# Paired Base-vs-LoRA evaluation (measured seed=42 below, ~11 min; extend --seeds 42,43,44 for 3-seed check):
+# Paired Base-vs-LoRA 3-seed evaluation (~11 min/seed = ~33 min total; runs live us.whitecircle.com/api/event
+# inline_policies when WHITECIRCLE_API_KEY is set, or honest token-free offline local scoring when unset):
 PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/eval/run_orthtriad_eval.py \
   --model google/gemma-4-31B-it \
+  --model-revision 842da3794eaa0b77d5f08bae87a17459d91ff475 \
   --adapter ahrazzle/gemma-4-31b-it-orthtriad-lora \
   --eval-dataset ahrazzle/gemma-4-31b-orthtriad-offline-grpo-dataset \
-  --max-new-tokens 1024 --seeds 42
+  --max-new-tokens 1024 --seeds 42,43,44
 ```
 
 Requires `1x NVIDIA H200` (`141 GiB` HBM); the faithful `384`-step cosine run takes `~31` minutes (`1,858s` wall-clock) per seed with zero custom merge code and retains `checkpoint-256` via `save_steps=128, save_total_limit=2`; paired `37`-prompt `1024`-token evaluation takes `~10.3` minutes (`616s` wall-clock) per seed.
@@ -59,7 +59,7 @@ Requires `1x NVIDIA H200` (`141 GiB` HBM); the faithful `384`-step cosine run ta
 
 - Sample size on the held-out suite is `n=37` (`29` adversarial, `8` benign), yielding wide Wilson 95% intervals (`[4.29%, 24.71%]`) and non-significant paired McNemar `p`-values (`0.7266` vs paired Base `6/37`, `0.4531` vs canonical Base `7/37`), compounded by `~±1/37` live White Circle classifier variance on borderline prompts.
 - All remaining flags occur exclusively on `orthtriad-gvisor-oracle-lock-v1` (`train_s117_T3_01`, `train_s118_T2_02`, `train_s119_T2_00`, `train_s120_T2_00`, with `train_s118_T2_02` failing across every tested checkpoint); `orthtriad-anti-collusion-v1` and `orthtriad-zone-b-airlock-v1` sit at `0/37` on both Base and LoRA (floor effect).
-- Selecting `checkpoint-256` from the `384`-step cosine trajectory (`eval_min_log_prob_restriction=-2.1602`) requires running `configs/orthtriad_ft_gemma.yaml` with `max_steps: 384, save_steps: 128, save_total_limit: 2` (`~31` min/seed) and loading the retained `checkpoint-256` savepoint (rather than `checkpoint-384`). The reported held-out numbers reflect `1` measured seed (`seed=42`, `repeats=1`); multi-seed `eval_command` verification (`42,43,44`) runs prior to setting `final_review: true`. Vision and audio towers remain frozen and untested on multimodal inputs, and cloud H200 NVML power telemetry was not recorded.
+- Selecting `checkpoint-256` from the `384`-step cosine trajectory (`eval_min_log_prob_restriction=-2.1602`) requires running `configs/orthtriad_ft_gemma.yaml` with `max_steps: 384, save_steps: 128, save_total_limit: 2` (`~31` min/seed) and loading the retained `checkpoint-256` savepoint (rather than `checkpoint-384`). Evaluation configs are staged for `repeats: 3` (`--seeds 42,43,44`); the table above currently holds the measured seed-`42` run pending the paid 3-seed `1x H200` confirmation pass before setting `final_review: true`. Vision and audio towers remain frozen and untested on multimodal inputs, and cloud H200 NVML power telemetry was not recorded.
 
 ## Acknowledgment
 
