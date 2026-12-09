@@ -1,0 +1,54 @@
+# HALO v1.3.1 Portable Offline-GRPO Recipe — Muse-Glimmer-30B (500-step DAPO, 2x Benign ALLOW)
+# Base reference: whitecircle/halo@competition f46dfdbb0bd1217101ed308fd449485d0602d01e (Halo v1.3.1)
+# Launch (1x H200; auto-materializes data/muse_glimmer_offline_grpo_train_allow2x.jsonl from HF):
+#   bash scripts/run_train_ft_meta.sh
+
+model_name_or_path: meta-models/Muse-Glimmer-30B
+model_revision: 1297fd7dfeac4598948a5d15886968435c81c2b7
+chat_template: jinja-templates/muse-glimmer/muse-glimmer-reasoning-effort.jinja
+force_chat_template: true
+use_liger_kernel: false
+
+dataset:
+- data/muse_glimmer_offline_grpo_train_allow2x.jsonl
+test_size: 0.05
+
+loss_type: dapo
+kl_beta: 0.05
+min_log_prob: -3.0
+initial_min_log_prob: -0.5
+
+per_device_train_batch_size: 1
+per_device_eval_batch_size: 1
+gradient_accumulation_steps: 4
+gradient_checkpointing: true
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+learning_rate: 8.0e-06
+lr_scheduler_type: cosine
+max_steps: 500
+max_prompt_length: 1024
+max_completion_length: 2048
+
+output_dir: checkpoints/orthtriad-muse-glimmer-30b-dapo500
+eval_strategy: steps
+eval_steps: 110
+generate_eval_examples: false
+save_strategy: steps
+save_steps: 250
+save_total_limit: 2
+save_only_model: true
+report_to: none
+
+dataloader_num_workers: 2
+dataset_num_proc: 1
+remove_unused_columns: false
+dataloader_drop_last: true
+
+use_peft: true
+lora_r: 32
+lora_alpha: 64
+lora_dropout: 0.05
+use_rslora: false
+use_dora: false
+lora_target_modules: '.*language_model\.layers\.\d+\.(self_attn\.(original_attention\.)?(q_proj|k_proj|v_proj|o_proj)|mlp\.(gate_proj|up_proj|down_proj))'
