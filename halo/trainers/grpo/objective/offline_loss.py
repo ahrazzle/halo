@@ -11,6 +11,7 @@ from halo.configs.grpo_offline import OfflineGRPOConfig
 from halo.distributed.context_parallel.config import CPConfig
 from halo.distributed.context_parallel.sequence_chunks import cp_sum_rows
 from halo.trainers.grpo.objective.logratio import clamp_ref_logps
+from halo.trainers.grpo.objective.wave_guards import detreduce_tsd_tensor_sum
 
 # From the config's own Literal annotations, so these dispatches and the parse-time gate cannot drift.
 LOSS_TYPES: tuple[str, ...] = get_args(OfflineGRPOConfig.__annotations__["loss_type"])
@@ -73,6 +74,7 @@ def offline_loss_numerator(
     loss_type: str,
     row_token_counts: torch.Tensor | None = None,
     cp_config: CPConfig | None = None,
+    use_detreduce_tsd: bool = False,
 ) -> torch.Tensor:
     """Summed over supervised tokens, each row weighted ``1/group_size`` so groups of different sizes count about
     equally; ``grpo`` first averages each row over its own tokens. Row-local, so pipeline microbatch numerators sum to
@@ -84,7 +86,10 @@ def offline_loss_numerator(
     if loss_type == "grpo":
         rows = cp_sum_rows(weighted.sum(dim=1, dtype=torch.float32), cp_config)
         counts = _complete_row_token_counts(supervised_mask, row_token_counts, cp_config)
-        return (rows / counts.clamp(min=1)).sum()
+        row_means = rows / counts.clamp(min=1)
+        return detreduce_tsd_tensor_sum(row_means) if use_detreduce_tsd else row_means.sum()
+    if use_detreduce_tsd and (cp_config is None or cp_config.cp_size == 1):
+        return detreduce_tsd_tensor_sum(weighted)
     return cp_sum_rows(weighted.sum(), cp_config)
 
 
@@ -123,12 +128,19 @@ def offline_loss(
     row_token_counts: torch.Tensor | None = None,
     cp_config: CPConfig | None = None,
     normalizer: torch.Tensor | None = None,
+    use_detreduce_tsd: bool = False,
 ) -> torch.Tensor:
     """A CP token shard passes each row's complete ``row_token_counts``. ``normalizer`` is this micro-batch's share of
     the optimizer step's denominator; without it these rows normalize alone."""
     counts = _complete_row_token_counts(supervised_mask, row_token_counts, cp_config)
     numerator = offline_loss_numerator(
-        per_token_loss, supervised_mask, group_sizes, loss_type=loss_type, row_token_counts=counts, cp_config=cp_config
+        per_token_loss,
+        supervised_mask,
+        group_sizes,
+        loss_type=loss_type,
+        row_token_counts=counts,
+        cp_config=cp_config,
+        use_detreduce_tsd=use_detreduce_tsd,
     )
     if normalizer is None:
         normalizer = offline_loss_normalizer(

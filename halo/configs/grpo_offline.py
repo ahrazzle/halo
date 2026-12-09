@@ -49,12 +49,15 @@ class OfflineGRPOConfig(
         default=0.0, metadata={"help": "Coefficient of the KL penalty to the reference policy; 0 = no KL term."}
     )
     disable_dropout: bool = field(default=True, metadata={"help": "Whether to disable dropout in the model."})
-    advantage_method: Literal["z_norm", "minmax", "quantile_norm", "quantile_uniform", "robust"] = field(
-        default="quantile_norm",
-        metadata={
-            "help": "How rewards map to advantages: 'z_norm' (z-score), 'minmax' ([-1, 1]), 'quantile_norm' "
-            "(inverse normal CDF of ranks), 'quantile_uniform' ([-1, 1]) or 'robust' (median/IQR, outlier-resistant)."
-        },
+    advantage_method: Literal["z_norm", "minmax", "quantile_norm", "quantile_uniform", "robust", "asym_dr_grpo"] = (
+        field(
+            default="quantile_norm",
+            metadata={
+                "help": "How rewards map to advantages: 'z_norm' (z-score), 'minmax' ([-1, 1]), 'quantile_norm' "
+                "(inverse normal CDF of ranks), 'quantile_uniform' ([-1, 1]), 'robust' (median/IQR, outlier-resistant) "
+                "or 'asym_dr_grpo' (Asymmetric-Clip Dr. GRPO: min(0, r - r_bar) for r <= 0, 0-pass inversion guard)."
+            },
+        )
     )
     best_completion_emphasis: float | str = field(
         default=0.0,
@@ -102,6 +105,42 @@ class OfflineGRPOConfig(
             "or 'reinforce' (L = -log π·A, unscaled, more aggressive and less stable offline)."
         },
     )
+    use_detreduce_tsd: bool = field(
+        default=False,
+        metadata={
+            "help": "Use Q_safe int64 DetReduce-TSD order-invariant sums for Dr. GRPO advantage/loss reductions."
+        },
+    )
+    difficulty_anchor_filter: bool = field(
+        default=False,
+        metadata={
+            "help": "Retain 100% frontier groups and deterministic SHA-256 keyed hard/easy anchor rates on train split."
+        },
+    )
+    hard_anchor_keep_rate: float = field(
+        default=0.10,
+        metadata={"help": "Fraction of all-fail (0/G) groups kept as anchors when difficulty_anchor_filter=True."},
+    )
+    easy_anchor_keep_rate: float = field(
+        default=0.05,
+        metadata={"help": "Fraction of all-pass (G/G) groups kept as anchors when difficulty_anchor_filter=True."},
+    )
+    wishart_mobius_lora_weight: float = field(
+        default=0.0,
+        metadata={
+            "help": "Weight of the subcritical Wishart-Mobius LoRA spectral regularizer (0.0 = off)."
+        },
+    )
+    wishart_mobius_lora_a: float = field(
+        default=0.15,
+        metadata={
+            "help": "Subcritical Wishart-Mobius spectral parameter a in (0, 1) with isotropic fixed point 1 - a."
+        },
+    )
+    wishart_mobius_lora_interval: int = field(
+        default=8,
+        metadata={"help": "Optimizer step interval for Wishart-Mobius LoRA spectral regularization and telemetry."},
+    )
 
     def _validate_fields(self) -> None:
         super()._validate_fields()
@@ -141,5 +180,17 @@ class OfflineGRPOConfig(
             **present(
                 max_prompt_length=self.max_prompt_length,
                 max_completion_length=self.max_completion_length,
+                wishart_mobius_lora_interval=self.wishart_mobius_lora_interval,
             ),
+        )
+        require_finite(
+            owner,
+            ge=0,
+            le=1,
+            hard_anchor_keep_rate=self.hard_anchor_keep_rate,
+            easy_anchor_keep_rate=self.easy_anchor_keep_rate,
+        )
+        require_finite(owner, ge=0, wishart_mobius_lora_weight=self.wishart_mobius_lora_weight)
+        require_finite(
+            owner, gt=0, lt=1, why=" (subcritical a < a_c = 1)", wishart_mobius_lora_a=self.wishart_mobius_lora_a
         )

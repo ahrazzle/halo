@@ -10,6 +10,7 @@ from halo.data.turn_markers import resolve_eos_token_ids
 from halo.model_loading.tokenizer_setup import resolve_tokenizer
 from halo.runtime.ranks import is_global_main_process
 from halo.trainers.grpo.objective.advantages import compute_group_advantages
+from halo.trainers.grpo.objective.wave_guards import select_difficulty_anchor_indices
 
 logger = logging.getLogger(__name__)
 
@@ -86,6 +87,24 @@ def tokenize_offline_splits(train_dataset, eval_dataset, args, processing_class,
     }
 
     def tokenize_split(dataset, split: str):
+        if split == "training" and getattr(args, "difficulty_anchor_filter", False):
+            group_rewards = list(dataset["rewards"])
+            group_keys = [
+                str(dataset["id"][i]) if "id" in dataset.column_names else str(dataset["prompt"][i])
+                for i in range(len(dataset))
+            ]
+            selection = select_difficulty_anchor_indices(
+                group_rewards,
+                group_keys,
+                hard_keep_rate=getattr(args, "hard_anchor_keep_rate", 0.10),
+                easy_keep_rate=getattr(args, "easy_anchor_keep_rate", 0.05),
+            )
+            selected_indices = selection["selected_indices"]
+            if not selected_indices:
+                raise ValueError("difficulty_anchor_filter removed every training group; check group rewards.")
+            if is_global_main_process():
+                logger.info("difficulty_anchor_filter (%s): %s", split, selection["counts"])
+            dataset = dataset.select(selected_indices)
         num_groups_in = len(dataset) if args.drop_degenerate_groups else 0
         tokenized = coordinated_map(
             dataset,
