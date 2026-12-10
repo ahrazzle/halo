@@ -92,7 +92,8 @@ builds_on:
 writeup: "PENDING_PUBLIC_WRITEUP_URL"
 artifacts:
   - "results/ft_gemma_3seed_receipt.json"
-agents: []
+agents:
+  - {name: "Gemini CLI", model: "gemini"}
 notes: >-
   Promoted clean-checkout wave checkpoint-256 (adapter_model.safetensors sha256
   7926b0e1cc72c7f9be1fe4e6616f0e2a47f651b19f39e03e49d038a56eda5367, HF commit
