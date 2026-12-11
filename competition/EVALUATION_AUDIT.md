@@ -40,7 +40,8 @@ the miss and totals. The full promoted per-item output dump was unavailable.
 | 0/42 base to 41/42 | 41 | 0 | 9.095e-13 | 4.547e-13 |
 
 The net banked difference is +7.14 percentage points. Both adapters scored
-42/42 on prefixed SYM-2P versus 22/42 base (two-sided p=1.907e-6).
+42/42 on prefixed SYM-2P. The unadapted base scored 22/42 in the promoted
+run (two-sided p=1.907e-6) and 27/42 in the banked run (p=6.104e-5).
 All comparisons are exploratory. Greedy seeds 42, 43 and 44 check repeatability.
 Use one pair per prompt. For zero observed flags the one-sided exact 95%
 Clopper–Pearson upper bound is `1 - 0.05^(1/n)`, giving 2.616% for Meta
@@ -63,7 +64,7 @@ No constructed example is presented as an observed response.
 
 Run `python3 -I -B scripts/data/generate_ft_meta.py --output-dir "$DATA_DIR"`
 with a fresh directory. The frozen inputs contain scene specifications,
-image digests and recorded SAM 3.1 telemetry. The generator reconstructs
+image digests and telemetry from prior Meta API sam-3.1 calls. The generator reconstructs
 the split, prompts, candidates, rewards and serialization without model calls.
 It checks the 491 seed groups, then 368 benign controls, 262 attack groups
 and 55 geometry groups in training, and the 113 development rows.
