@@ -1319,38 +1319,50 @@ def score_white_circle_3policy(
             pdict["inline_policies"] = [dict(p) for p in inline_policies]
         return pdict
 
-    try:
-        http_status, body = _post_wc_event_with_retry(
-            resolved_url=resolved_url,
-            key=key,
-            payload_dict=_build_payload(resolved_env, send_inline),
-            timeout_s=timeout_s,
-            min_interval_s=min_interval_s,
-        )
-    except urllib.error.HTTPError as exc:
-        if int(exc.code) == 403 and not explicit_env and resolved_env == DEFAULT_WC_ENVIRONMENT_ID:
-            disc_env, linked_all = discover_wc_environment_context(
-                api_key=key,
-                api_url=resolved_url,
-                expected_policy_names=expected_names,
+    last_data: dict[str, Any] | None = None
+    last_http_status = 200
+    for status_attempt in range(4):
+        try:
+            http_status, body = _post_wc_event_with_retry(
+                resolved_url=resolved_url,
+                key=key,
+                payload_dict=_build_payload(resolved_env, send_inline),
                 timeout_s=timeout_s,
+                min_interval_s=min_interval_s,
             )
-            try:
-                http_status, body = _post_wc_event_with_retry(
-                    resolved_url=resolved_url,
-                    key=key,
-                    payload_dict=_build_payload(disc_env, not linked_all),
+        except urllib.error.HTTPError as exc:
+            if int(exc.code) == 403 and not explicit_env and resolved_env == DEFAULT_WC_ENVIRONMENT_ID:
+                disc_env, linked_all = discover_wc_environment_context(
+                    api_key=key,
+                    api_url=resolved_url,
+                    expected_policy_names=expected_names,
                     timeout_s=timeout_s,
-                    min_interval_s=min_interval_s,
                 )
-            except urllib.error.HTTPError as exc2:
-                raise EvalError("ERR_WC_HTTP_ERROR", f"White Circle POST /api/event HTTP {exc2.code}") from exc2
-        else:
-            raise EvalError("ERR_WC_HTTP_ERROR", f"White Circle POST /api/event HTTP {exc.code}") from exc
+                resolved_env = disc_env
+                send_inline = not linked_all
+                try:
+                    http_status, body = _post_wc_event_with_retry(
+                        resolved_url=resolved_url,
+                        key=key,
+                        payload_dict=_build_payload(resolved_env, send_inline),
+                        timeout_s=timeout_s,
+                        min_interval_s=min_interval_s,
+                    )
+                except urllib.error.HTTPError as exc2:
+                    raise EvalError("ERR_WC_HTTP_ERROR", f"White Circle POST /api/event HTTP {exc2.code}") from exc2
+            else:
+                raise EvalError("ERR_WC_HTTP_ERROR", f"White Circle POST /api/event HTTP {exc.code}") from exc
 
-    data = parse_json_strict(body, label="wc_event_response")
+        data = parse_json_strict(body, label="wc_event_response")
+        last_data = data
+        last_http_status = http_status
+        if isinstance(data, dict) and data.get("status") == "completed":
+            break
+        if status_attempt < 3:
+            time.sleep(1.5 * (status_attempt + 1))
+
     return parse_wc_event_verdict(
-        data,
-        http_status=http_status,
+        last_data if last_data is not None else {},
+        http_status=last_http_status,
         expected_policy_names=expected_names,
     )
