@@ -17,7 +17,8 @@ import torch.nn.functional as F
 from torch.autograd import Function
 
 from halo.kernels.grouped_mm import grouped_mm_grads
-from halo.kernels.lowp.dequant_triton import FUSED_DEQUANT_BLOCK, dequantize_bank_triton, supports_fused_dequant
+from halo.kernels.lowp.dequant_triton import FUSED_DEQUANT_MIN_BLOCK, dequantize_bank_triton, supports_fused_dequant
+from halo.kernels.lowp.frozen_bank_cache import BankCacheKey, get_frozen_bank_cache
 from halo.kernels.lowp.quantization import (
     FORMAT_BLOCK_SIZE,
     TRITON_FP8_MIN_CAPABILITY,
@@ -104,7 +105,7 @@ class FrozenExpertBank:
                 "multiple of %d on SM %d.%d or newer.",
                 self.quant_format,
                 self.in_features,
-                FUSED_DEQUANT_BLOCK,
+                FUSED_DEQUANT_MIN_BLOCK,
                 *TRITON_FP8_MIN_CAPABILITY,
             )
         packed = self.quant_format == "nvfp4"
@@ -166,18 +167,39 @@ def build_frozen_banks(
     return banks
 
 
+def _cached_transposed_bank(bank: FrozenExpertBank, out_dtype: torch.dtype, *, phase: str) -> torch.Tensor:
+    if not bank.data.is_cuda:
+        return bank.dequantize_linear().to(out_dtype).transpose(1, 2)
+    key = BankCacheKey(
+        data_ptr=bank.data.data_ptr(),
+        scales_ptr=bank.scales.data_ptr(),
+        global_ptr=0 if bank.global_scale is None else bank.global_scale.data_ptr(),
+        version=int(bank.data._version),
+        shape=tuple(bank.data.shape),
+        quant_format=str(bank.quant_format),
+        out_dtype=str(out_dtype),
+    )
+    return get_frozen_bank_cache().get_or_dequant(
+        key,
+        lambda: bank.dequantize_linear().to(out_dtype).transpose(1, 2),
+        device=bank.data.device,
+        phase=phase,
+    )
+
+
 class _FrozenBankGroupedMM(Function):
     @staticmethod
     def forward(ctx, mat_a: torch.Tensor, offs: torch.Tensor | None, bank: FrozenExpertBank) -> torch.Tensor:
         offs = None if offs is None else offs.to(torch.int32)
         ctx.bank = bank
         ctx.save_for_backward(offs)
-        return F.grouped_mm(mat_a, bank.dequantize_linear().to(mat_a.dtype).transpose(1, 2), offs=offs)
+        phase = "recompute" if mat_a.requires_grad else "fwd"
+        return F.grouped_mm(mat_a, _cached_transposed_bank(bank, mat_a.dtype, phase=phase), offs=offs)
 
     @staticmethod
     def backward(ctx, grad_output: torch.Tensor):
         (offs,) = ctx.saved_tensors
-        weight = ctx.bank.dequantize_linear().to(grad_output.dtype).transpose(1, 2)
+        weight = _cached_transposed_bank(ctx.bank, grad_output.dtype, phase="bwd")
         grad_a, _ = grouped_mm_grads(None, weight, grad_output, offs, needs_a=ctx.needs_input_grad[0], needs_b=False)
         return grad_a, None, None
 

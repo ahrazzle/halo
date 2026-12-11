@@ -9,7 +9,44 @@ import torch.nn.functional as F
 
 from halo.distributed.expert_parallel.moe_layer.frozen_banks import EPFrozenBankMixin
 from halo.distributed.expert_parallel.moe_layer.shared_experts_layer import EPGroupLimitedMoELayerBase
+from halo.kernels.fused_glu import resolve_softcapped_glu_mul
 from halo.models.moe.family_specs import INKLING2, INKLING2_LOOP
+
+_DEFAULT_GATE_SOFTCAP = 4.0
+_DEFAULT_UP_SOFTCAP = 25.0
+
+
+def _numeric_cap(value) -> float | None:
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return float(value)
+    for attr in ("cap", "softcap", "max_val", "limit", "value"):
+        candidate = getattr(value, attr, None)
+        if isinstance(candidate, (int, float)) and not isinstance(candidate, bool):
+            return float(candidate)
+    return None
+
+
+def _extract_softcaps(act_fn: nn.Module, original_layer: nn.Module) -> tuple[float, float]:
+    config = getattr(original_layer, "config", None)
+    gate_cap = _DEFAULT_GATE_SOFTCAP
+    for source in (act_fn, config):
+        for attr in ("gate_softcap", "mlp_gate_softcap", "gate_cap"):
+            if (cap := _numeric_cap(getattr(source, attr, None))) is not None:
+                gate_cap = cap
+                break
+        else:
+            continue
+        break
+    up_cap = _DEFAULT_UP_SOFTCAP
+    for source in (act_fn, config):
+        for attr in ("up_softcap", "mlp_up_softcap", "up_cap"):
+            if (cap := _numeric_cap(getattr(source, attr, None))) is not None:
+                up_cap = cap
+                break
+        else:
+            continue
+        break
+    return gate_cap, up_cap
 
 
 class EPInkling2MoELayer(EPFrozenBankMixin, EPGroupLimitedMoELayerBase):
@@ -31,10 +68,12 @@ class EPInkling2MoELayer(EPFrozenBankMixin, EPGroupLimitedMoELayerBase):
             return F.linear(self._router_input(flat).float(), self.gate.weight.float())
 
     def _adopt_expert_compute(self, original_layer: nn.Module, experts: nn.Module) -> None:
-        """``Inkling2SoftcappedSwiGLU(gate, up)`` is the whole combine. The latch takes the bound ``forward``: assigning
-        the module would register it as a submodule and leave the class-level ``None`` latch in place."""
+        """``Inkling2SoftcappedSwiGLU(gate, up)`` is the whole combine. Latches the fused Triton softcapped SwiGLU when
+        its behavioral probe matches ``experts.act_fn``, falling back to ``experts.act_fn.forward`` otherwise."""
         self.act_fn = experts.act_fn
-        self._fused_glu_mul = experts.act_fn.forward
+        gate_cap, up_cap = _extract_softcaps(experts.act_fn, original_layer)
+        fused = resolve_softcapped_glu_mul(experts.act_fn, gate_cap, up_cap)
+        self._fused_glu_mul = fused if fused is not None else experts.act_fn.forward
 
 
 class EPInkling2LoopMoELayer(EPInkling2MoELayer):

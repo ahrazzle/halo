@@ -34,7 +34,7 @@ from halo.model_loading.liger.dispatch import finalize_liger_after_direct_load
 from halo.model_loading.parallel.frozen_models import load_reference_model_for_preference
 from halo.model_loading.parallel.loader import load_distributed_model, resolve_policy_attn_implementation
 from halo.model_loading.parallel.model_source import fetch_checkpoint_config, probe_checkpoint
-from halo.model_loading.parallel.peft_setup import configure_adapter_training
+from halo.model_loading.parallel.peft_setup import configure_adapter_training, wraps_in_peft_model
 from halo.model_loading.tokenizer_setup import (
     adopt_tokenizer_chat_template,
     configure_run_tokenizer,
@@ -339,9 +339,26 @@ def load_model_and_tokenizer(
     # would train on fresh random weights. A Path-A resume draws, and the trainer restores the checkpoint over it.
     # Either way the run stays a from-scratch run for its GptOss sinks.
     draw_from_scratch = init_from_scratch and not context.policy_from_checkpoint
+    quantization_config = resolve_quantization_config(model_config, training_config)
+    pc = context.parallelism_config
+    auto_frozen_experts = (
+        bool(model_config.use_peft)
+        and pc.expert_lora is None
+        and not getattr(model_config, "lora_target_parameters", None)
+        and wraps_in_peft_model(model_config)
+        and pc.world_size == 1
+        and pc.ep_size == 1
+        and not pc.has_ep_group
+        and not pc.is_pp_mode
+        and not pc.is_tp_mode
+        and not pc.is_cp_mode
+        and not draw_from_scratch
+        and not context.policy_from_checkpoint
+        and quantization_config is None
+    )
     model, tokenizer = load_distributed_model(
         model_name_or_path=context.model_source,
-        parallelism_config=context.parallelism_config,
+        parallelism_config=pc,
         dtype=resolve_training_dtype(training_config),
         trust_remote_code=model_config.trust_remote_code,
         attn_implementation=attn_default or model_config.attn_implementation,
@@ -349,7 +366,7 @@ def load_model_and_tokenizer(
         use_liger_kernel=use_liger_kernel,
         liger_kernel_config=training_config.liger_kernel_config,
         model_class=model_class,
-        quantization_config=resolve_quantization_config(model_config, training_config),
+        quantization_config=quantization_config,
         reset_sinks=args.reset_sinks,
         train_sinks=args.train_sinks,
         init_from_scratch=draw_from_scratch,
@@ -360,6 +377,7 @@ def load_model_and_tokenizer(
         tokenizer_subfolder=None if context.policy_from_checkpoint else model_config.tokenizer_subfolder,
         text_only_model=args.text_only_model,
         preserve_checkpoint_precision=context.policy_from_checkpoint,
+        auto_frozen_quantized_experts=auto_frozen_experts,
         check_tokenizer=partial(reject_dropped_chat_template, args),
         mtp_head=mtp_head,
     )

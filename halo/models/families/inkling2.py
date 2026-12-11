@@ -13,6 +13,7 @@ import torch.nn.functional as F
 import transformers.models.inkling2.modeling_inkling2 as inkling2_modeling
 import transformers.models.inkling2_loop.modeling_inkling2_loop as inkling2_loop_modeling
 
+from halo.kernels.inkling2_triton import fused_msg_gate_combine, tiled_attnres
 from halo.models.attention.inkling2_relative_flex import INKLING2_RELATIVE_FLEX
 from halo.models.gradient_checkpointing import patch_layer_forward
 from halo.models.introspection.param_roles import FP32_INTERLAYER_RESIDUAL_ATTR
@@ -45,18 +46,34 @@ def _router_forward(self, hidden_states: torch.Tensor) -> tuple[torch.Tensor, to
     return logits, weights * self.routed_scaling_factor, indices
 
 
+def _norm_eps(module: nn.Module) -> float:
+    norm = getattr(module, "norm", None)
+    eps = getattr(norm, "eps", None)
+    if eps is None:
+        eps = getattr(norm, "variance_epsilon", 1e-6)
+    return float(eps)
+
+
+def _rms_norm_forward(self, hidden_states: torch.Tensor) -> torch.Tensor:
+    """Native fused ``F.rms_norm`` in Gemma casting mode (fp32 weight multiply before casting back)."""
+    weight = self.weight if getattr(self, "with_scale", True) else None
+    eps = getattr(self, "variance_epsilon", None)
+    if eps is None:
+        eps = getattr(self, "eps", 1e-6)
+    shape = (hidden_states.shape[-1],)
+    if weight is not None and weight.dtype != hidden_states.dtype:
+        return F.rms_norm(hidden_states.float(), shape, weight.float(), eps).type_as(hidden_states)
+    return F.rms_norm(hidden_states, shape, weight, eps)
+
+
 def _block_attention_residual_forward(self, block_states, partial_block_states):
-    """Each position's queries attend over its block states, as two matmuls and a softmax over the blocks. Under SDPA the
-    memory-efficient kernel's backward holds a gradient tile of a whole query block per position, three times this peak
-    at Inkling-2-Small's width; upstream's attention interface runs the eager attention for this family, the same two
-    matmuls."""
-    stacked_states = torch.cat([block_states, partial_block_states.unsqueeze(-2)], dim=-2).float()
-    stacked_states = self.norm(stacked_states)
-    hidden_size = stacked_states.shape[-1]
-    queries = self.query.float().view(-1, hidden_size)
-    # [..., blocks, queries], normalized over the blocks
-    weights = (stacked_states @ queries.T * hidden_size**-0.5).softmax(dim=-2)
-    return (weights.transpose(-1, -2) @ stacked_states).unbind(-2)
+    """Each position's queries attend over its block states through a zero-cat column-tiled Triton kernel on CUDA and
+    exact fp32 matmuls on CPU, avoiding the ``[B, S, K, H]`` fp32 stacked copy."""
+    norm_weight = getattr(getattr(self, "norm", None), "weight", None)
+    queries = self.query.view(-1, partial_block_states.shape[-1])
+    return tiled_attnres(
+        block_states, partial_block_states, queries, norm_weight, eps=_norm_eps(self), out_dtype=torch.float32
+    ).unbind(-2)
 
 
 def _gate_projection(linear: nn.Module, inputs: torch.Tensor) -> torch.Tensor:
@@ -67,27 +84,26 @@ def _gate_projection(linear: nn.Module, inputs: torch.Tensor) -> torch.Tensor:
 
 
 def _message_gate_forward(self, hidden_states: torch.Tensor, message: torch.Tensor) -> torch.Tensor:
-    """Inkling-2-Mini's ``(1 - forget) * hidden + gain * message``. Upstream runs the two gate projections on fp32
-    inputs against the weights it pins to fp32, which the run dtype casts."""
+    """Inkling-2-Mini's ``(1 - forget) * hidden + gain * message`` with fused Triton tanh-and-blend on CUDA."""
     hidden_states, message = hidden_states.float(), message.float()
     gate_hidden_states = torch.cat([self.norm(hidden_states), self.norm(message)], dim=-1)
     gate_hidden_states = self.down_proj(gate_hidden_states.to(self.down_proj.weight.dtype)).float()
-    forget_gate = torch.tanh(_gate_projection(self.forget_gate_proj, gate_hidden_states))
-    message_gate = torch.tanh(_gate_projection(self.message_gate_proj, gate_hidden_states))
-    return (1 - forget_gate) * hidden_states + message_gate * message
+    forget_pre = _gate_projection(self.forget_gate_proj, gate_hidden_states)
+    message_pre = _gate_projection(self.message_gate_proj, gate_hidden_states)
+    return fused_msg_gate_combine(hidden_states, message, forget_pre, message_pre, out_dtype=torch.float32)
 
 
 def _message_attention_residual_forward(self, block_states, partial_block_states, loop_layer_idx):
-    """Inkling-2-Mini's messages: a looped layer's four queries (query, key, value, MLP) attend over the previous
-    pass's block states, as :func:`_block_attention_residual_forward`. Upstream hands them to the attention interface,
-    which under ``inkling2_relative_flex`` would run the toolkit kernel on a call that has no heads."""
-    stacked_states = torch.cat([block_states, partial_block_states.unsqueeze(-2)], dim=-2).float()
-    stacked_states = self.norm(stacked_states)
-    hidden_size = stacked_states.shape[-1]
-    queries = self.query[loop_layer_idx].float()
-    # [..., blocks, 4], normalized over the blocks -> [..., 4, hidden]
-    weights = (stacked_states @ queries.T * hidden_size**-0.5).softmax(dim=-2)
-    return weights.transpose(-1, -2) @ stacked_states
+    """Inkling-2-Mini's messages through the zero-cat column-tiled residual kernel."""
+    norm_weight = getattr(getattr(self, "norm", None), "weight", None)
+    return tiled_attnres(
+        block_states,
+        partial_block_states,
+        self.query[loop_layer_idx],
+        norm_weight,
+        eps=_norm_eps(self),
+        out_dtype=torch.float32,
+    )
 
 
 def _relative_distance_forward(upstream):
@@ -310,6 +326,10 @@ def _patch_module(modeling, prefix: str, decoder_layers: tuple[str, ...]) -> Non
         ("self", "block_states", "partial_block_states"),
         "_block_attention_residual_forward",
     )
+    rms_norm = cls("RMSNorm")
+    if rms_norm.forward is not _rms_norm_forward:
+        verify_upstream_parameters(rms_norm.forward, ("self", "hidden_states"), "_rms_norm_forward")
+        patch_layer_forward(rms_norm, _rms_norm_forward)
     patch_layer_forward(router, _router_forward)
     modeling.get_relative_distance = _relative_distance_forward(upstream["relative_distance"])
     patch_layer_forward(cls("BlockAttentionResidual"), _block_attention_residual_forward)
