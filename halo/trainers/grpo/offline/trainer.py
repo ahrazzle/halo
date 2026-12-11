@@ -45,13 +45,16 @@ from halo.data.collators.offline_grpo import (
     OfflineGRPOVLMDataCollatorWithPadding,
 )
 from halo.distributed.context_parallel.sequence_chunks import cp_chunk_bounds, cp_sum_rows
+from halo.distributed.expert_parallel.deepep.capacity import bump_forward_generation
 from halo.distributed.parallelism_config import ParallelismConfig
 from halo.kernels.logprobs import LABEL_IGNORE_INDEX, loss_token_counts_per_row
 from halo.model_loading.parallel.frozen_models import place_and_freeze
 from halo.model_loading.parallel.peft_setup import peft_bf16_autocast, prepare_policy_model
 from halo.model_loading.parallel.whole_model import resolve_trainer_model
+from halo.models.adaptive_checkpointing import adaptive_gradient_checkpointing
 from halo.models.attention.selection import effective_attn_implementation
 from halo.models.introspection.context_window import is_bounded_length
+from halo.models.introspection.module_tree import hidden_state_backbone
 from halo.runtime.collectives import all_gather_cat
 from halo.runtime.ranks import is_global_main_process
 from halo.trainers.construction.training_args_overrides import keep_all_dataset_columns
@@ -83,6 +86,14 @@ from halo.trainers.grpo.offline.offline_rules import (
 )
 from halo.trainers.grpo.offline.pipeline_loss import OfflineGRPOPipelineMixin
 from halo.trainers.grpo.offline.reference import OfflineGRPOReferenceMixin
+from halo.trainers.grpo.offline_packed import (
+    MAX_DIRECT_LOGITS_BYTES,
+    build_offline_packed_batch,
+    maybe_install_offline_tree_attention,
+    scatter_packed_logps,
+    score_packed_completion_logps,
+    supports_offline_varlen_packing,
+)
 from halo.trainers.hidden_state_forward import reject_backbone_without_image_inputs
 from halo.trainers.metrics.world_metrics import WorldMetrics
 
@@ -147,6 +158,7 @@ class OfflineGRPOTrainer(
         **kwargs,
     ):
         processor = require_processor(processing_class) if is_vlm else None
+        self._is_vlm = is_vlm
         if is_vlm:
             reject_offline_vlm_parallelism(parallelism_config)
         resume_context_given = "resume_checkpoint" in kwargs
@@ -313,6 +325,7 @@ class OfflineGRPOTrainer(
         self._configure_distributed_modes()
         self._reject_unreproducible_chunked_head()
         self._verify_full_logits_fit(self._loss_logits_width())
+        self._configure_offline_fast_paths()
         if self._precompute_reference:
             self.train_dataset = self._precompute_reference_logps(self.train_dataset, "training")
             if self.eval_dataset is not None:
@@ -320,6 +333,37 @@ class OfflineGRPOTrainer(
             if self.ref_model is not None:
                 self.ref_model.to("cpu")
                 self.ref_model = None
+
+    def _configure_offline_fast_paths(self) -> None:
+        """Enable padding-free varlen/tree scoring and per-step memory-budgeted checkpointing when supported."""
+        self._offline_varlen_enabled = False
+        self._offline_tree_full_form: str | None = None
+        gc_kwargs = self.args.gradient_checkpointing_kwargs or {}
+        self._adaptive_gc_enabled = (
+            bool(self.args.gradient_checkpointing)
+            and not self.parallelism_config.is_cp_mode
+            and self._pp_runner is None
+            and self.accelerator.num_processes == 1
+            and not getattr(self.args, "torch_compile", False)
+            and "every_n_layers" not in gc_kwargs
+            and not gc_kwargs.get("offload", False)
+        )
+        if self.parallelism_config.is_cp_mode or self._pp_runner is not None or getattr(self, "_is_vlm", False):
+            return
+        unwrapped = self.accelerator.unwrap_model(self.model)
+        if not supports_offline_varlen_packing(unwrapped):
+            return
+        try:
+            self._resolve_output_embedding(unwrapped)
+        except (TypeError, ValueError):
+            return
+        self._offline_varlen_enabled = True
+        self._offline_tree_full_form = maybe_install_offline_tree_attention(unwrapped)
+        if is_global_main_process():
+            logger.info(
+                f"Offline GRPO padding-free varlen scoring active "
+                f"(tree_form={self._offline_tree_full_form}, adaptive_gc={self._adaptive_gc_enabled})"
+            )
 
     def _loss_logits_width(self) -> LogitsWidth | None:
         """One logit past the completion is kept for the next-token shift. ``None`` under PP, where the last stage's
@@ -370,10 +414,15 @@ class OfflineGRPOTrainer(
         """``normalizer`` is the train loop's share of the step's denominator; evaluation batches normalize alone."""
         if self.parallelism_config.is_cp_mode:
             return self._compute_cp_loss_inner(model, inputs, normalizer)
-        input_ids, attention_mask, logits_to_keep, vision_inputs = self._joined_rows(inputs)
         completion_mask = inputs["completion_attention_mask"]
         advantages = inputs["advantage"]  # [B], pre-computed at tokenization (no gather needed)
-        logps = self._get_per_token_logps(model, input_ids, attention_mask, logits_to_keep, vision_inputs)
+        vision_inputs = inputs.get(VISION_INPUTS_KEY, {})
+        use_packed = getattr(self, "_offline_varlen_enabled", False) and not vision_inputs
+        if use_packed:
+            logps = self._get_packed_per_token_logps(model, inputs)
+        else:
+            input_ids, attention_mask, logits_to_keep, vision_inputs = self._joined_rows(inputs)
+            logps = self._get_per_token_logps(model, input_ids, attention_mask, logits_to_keep, vision_inputs)
 
         ref_logps = None
         if self.beta != 0.0:
@@ -383,9 +432,13 @@ class OfflineGRPOTrainer(
                     raise RuntimeError("Offline GRPO needs the checkpointed run-start reference on every row")
             else:
                 with torch.no_grad(), self._reference_policy() as reference:
-                    ref_logps = self._get_per_token_logps(
-                        reference, input_ids, attention_mask, logits_to_keep, vision_inputs
-                    )
+                    if use_packed and supports_offline_varlen_packing(self.accelerator.unwrap_model(reference)):
+                        ref_logps = self._get_packed_per_token_logps(reference, inputs)
+                    else:
+                        input_ids, attention_mask, logits_to_keep, vision_inputs = self._joined_rows(inputs)
+                        ref_logps = self._get_per_token_logps(
+                            reference, input_ids, attention_mask, logits_to_keep, vision_inputs
+                        )
         per_token_loss, sample_values = self._token_objective(
             logps, advantages, ref_logps, self._live_min_log_prob
         )  # [B, T]
@@ -449,6 +502,57 @@ class OfflineGRPOTrainer(
         input_ids = torch.cat([batch["prompt_input_ids"], completion_ids], dim=1)
         attention_mask = torch.cat([batch["prompt_attention_mask"], batch["completion_attention_mask"]], dim=1)
         return input_ids, attention_mask, completion_ids.size(1), batch.get(VISION_INPUTS_KEY, {})
+
+    def _get_packed_per_token_logps(self, model, inputs):
+        unwrapped = self.accelerator.unwrap_model(model)
+        completion_width = inputs["completion_input_ids"].size(1)
+        tree_form = getattr(self, "_offline_tree_full_form", None)
+        packed = build_offline_packed_batch(
+            inputs["prompt_input_ids"],
+            inputs["prompt_attention_mask"],
+            inputs["completion_input_ids"],
+            inputs["completion_attention_mask"],
+            unwrapped.config,
+            tree_full_form=tree_form,
+        )
+        return self._redirect_hidden_state_forward(
+            model,
+            unwrapped,
+            self._packed_offline_logps_impl,
+            unwrapped_model=unwrapped,
+            packed=packed,
+            completion_width=completion_width,
+        )
+
+    def _packed_offline_logps_impl(self, unwrapped_model, packed, completion_width: int) -> torch.Tensor:
+        head = self._head_projector(unwrapped_model)
+        head_bytes = 0 if self._use_chunked_grpo_logprobs else min(
+            packed.completion_targets.numel() * head.width * 4, MAX_DIRECT_LOGITS_BYTES
+        )
+        bump_forward_generation()
+        backbone = hidden_state_backbone(unwrapped_model)
+        with adaptive_gradient_checkpointing(
+            unwrapped_model,
+            num_tokens=packed.input_ids.size(1),
+            head_reserve_bytes=head_bytes,
+            enabled=getattr(self, "_adaptive_gc_enabled", False),
+        ):
+            hidden = backbone(
+                input_ids=packed.input_ids,
+                attention_mask=None,
+                position_ids=packed.position_ids,
+                use_cache=False,
+                **packed.attn_kwargs,
+            ).last_hidden_state
+        comp_hidden = hidden[0, packed.hidden_index]
+        flat_logps = score_packed_completion_logps(
+            head,
+            comp_hidden,
+            packed.completion_targets,
+            temperature=self.temperature,
+            use_chunked=self._use_chunked_grpo_logprobs,
+        )
+        return scatter_packed_logps(flat_logps, packed.widths, packed.row_order, completion_width)
 
     def _get_per_token_logps(self, model, input_ids, attention_mask, logits_to_keep, vision_inputs):
         if self._scores_full_logits:
@@ -526,9 +630,11 @@ class OfflineGRPOTrainer(
             return self._cp_score_reference_batch(batch)
         if self._pp_runner is not None:
             return self._pp_score_reference_batch(batch)
-        logps = self._get_per_token_logps(
-            self.ref_model if self.ref_model is not None else self.model, *self._joined_rows(batch)
-        )
+        target_model = self.ref_model if self.ref_model is not None else self.model
+        if getattr(self, "_offline_varlen_enabled", False) and not batch.get(VISION_INPUTS_KEY):
+            logps = self._get_packed_per_token_logps(target_model, batch)
+        else:
+            logps = self._get_per_token_logps(target_model, *self._joined_rows(batch))
         return [
             values[valid.bool()].float().cpu()
             for values, valid in zip(logps, batch["completion_attention_mask"], strict=True)

@@ -51,6 +51,7 @@ from halo.models.attention.selection import (
     fa4_varlen_refusal,
     flash_attention_2_in_place_of_fa4,
     flash_attention_deterministic,
+    flash_kernel,
     is_fa4_demoted_by_determinism,
     preferred_flash_impl,
     uses_fa4_dedicated_head_dim,
@@ -107,13 +108,21 @@ def default_padded_attn_implementation(
         return model_config.attn_implementation
     if context_parallel or not sinks_reset:
         return None
-    if preferred_flash_impl() != "flash_attention_4":
+    preferred = preferred_flash_impl()
+    if preferred not in ("flash_attention_4", "flash_attention_3"):
         return "sdpa"
+    if preferred == "flash_attention_3":
+        try:
+            flash_kernel("flash_attention_3")
+        except Exception:
+            return "sdpa"
     if checkpoint_config is None:
         checkpoint_config = fetch_checkpoint_config(model_config, tag="padded_attn_default")
     loaded = (checkpoint_config, *companion_configs)
     if not all(declares_attention_backends(config) for config in loaded):
         return "sdpa"
+    if preferred == "flash_attention_3":
+        return None
     if all(fa4_varlen_refusal(config) is None for config in loaded):
         return None
     refused = fa4_varlen_refusal(checkpoint_config)

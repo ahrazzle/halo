@@ -114,8 +114,23 @@ def _requested_attn(
 
 @pytest.mark.parametrize("script", _GRPO_SCRIPTS)
 def test_unpinned_config_requests_the_padded_workload_backend(script, tmp_path):
-    """Padded GRPO batches would land on FA4's varlen path."""
-    assert _requested_attn(script, "", tmp_path) == "sdpa"
+    """Padded GRPO batches on pre-Hopper GPUs request SDPA."""
+    with (
+        mock.patch.object(selection, "is_blackwell_gpu", lambda: False),
+        mock.patch.object(selection, "is_hopper_gpu", lambda: False),
+    ):
+        assert _requested_attn(script, "", tmp_path) == "sdpa"
+
+
+def test_hopper_with_fa3_leaves_the_kernel_to_the_loader(tmp_path):
+    """On Hopper with FA3 installed, native checkpoints use FA3 instead of cuDNN-disabled SDPA."""
+    with (
+        mock.patch.object(selection, "is_blackwell_gpu", lambda: False),
+        mock.patch.object(selection, "is_hopper_gpu", lambda: True),
+        mock.patch.object(model_setup, "flash_kernel", lambda impl: object()),
+        mock.patch.object(model_setup, "fetch_checkpoint_config", return_value=Qwen3Config()),
+    ):
+        assert _requested_attn("grpo/offline.py", "", tmp_path) is None
 
 
 # Gemma 2 27B's attention: 128-wide heads, which FA4's general kernel runs, and a logit softcap.
@@ -173,7 +188,11 @@ def test_cp_scripts_leave_the_kernel_to_the_loader(script, yaml_body, expected, 
 
 
 def test_smpo_off_cp_keeps_the_padded_default(tmp_path):
-    assert _requested_attn("preference/smpo.py", "", tmp_path) == "sdpa"
+    with (
+        mock.patch.object(selection, "is_blackwell_gpu", lambda: False),
+        mock.patch.object(selection, "is_hopper_gpu", lambda: False),
+    ):
+        assert _requested_attn("preference/smpo.py", "", tmp_path) == "sdpa"
 
 
 @pytest.mark.parametrize(
@@ -190,7 +209,10 @@ def test_the_seam_owns_the_padded_default_exemptions(pinned, sinks_reset, contex
     """A pin wins; unpinned takes the padded default only while the sinks are being reset and the run is not
     context-parallel."""
     model_config = types.SimpleNamespace(attn_implementation=pinned)
-    with mock.patch.object(selection, "is_blackwell_gpu", lambda: False):
+    with (
+        mock.patch.object(selection, "is_blackwell_gpu", lambda: False),
+        mock.patch.object(selection, "is_hopper_gpu", lambda: False),
+    ):
         assert (
             default_padded_attn_implementation(
                 model_config, sinks_reset=sinks_reset, context_parallel=context_parallel

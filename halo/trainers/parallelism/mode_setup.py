@@ -146,6 +146,14 @@ class ModeSetupMixin:
                     excluded_params=self._fsdp_excluded_params(),
                     dp_replicate_size=config.dp_replicate_size,
                 )
+        if (
+            mode is None
+            and not self._fsdp_wrapped
+            and not getattr(self, "_accelerate_manages_fsdp", False)
+            and not getattr(self, "_qlora_grad_sync", False)
+            and hasattr(self, "_install_deferred_clip")
+        ):
+            self._install_deferred_clip()
         if mode and is_global_main_process():
             logger.info(f"✓ {mode} mode configured")
 

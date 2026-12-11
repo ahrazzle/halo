@@ -136,5 +136,38 @@ def test_installing_the_clip_without_an_ep_config_raises():
         _NoEPConfig()
 
 
+@pytest.mark.parametrize("dtype", (torch.float32, torch.bfloat16), ids=("fp32", "bf16"))
+def test_deferred_clip_hands_off_to_adamw_bf16_without_scaling_grads(dtype):
+    """Single-GPU / replicated-DDP runs hand the clip coefficient to AdamWBF16 and match clip-then-step bit for bit."""
+    params = _params(dtype)
+    grads_before = [p.grad.clone() for p in params]
+    optimizer = AdamWBF16(_named(params), lr=1e-2)
+    fallback_calls = []
+
+    class _SingleGPUTrainer(GradientClippingMixin):
+        def __init__(self):
+            self.optimizer = optimizer
+            self._fsdp_wrapped = False
+            self._accelerate_manages_fsdp = False
+            self._device_mesh = None
+            self._ep_config = None
+            self._pp_chain_group = None
+            self.accelerator = SimpleNamespace(
+                distributed_type="NO",
+                clip_grad_norm_=lambda p, m, norm_type=2: fallback_calls.append(m),
+            )
+            self._install_deferred_clip()
+
+    trainer = _SingleGPUTrainer()
+    norm = trainer.accelerator.clip_grad_norm_(params, MAX_NORM)
+
+    assert not fallback_calls
+    assert torch.equal(optimizer._grad_scale, clip_coefficient(MAX_NORM, norm).reshape(()))
+    for p, before in zip(params, grads_before, strict=True):
+        assert torch.equal(p.grad, before)
+    optimizer.step()
+    _assert_steps_match(optimizer, _clip_then_step(AdamWBF16, dtype))
+
+
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))

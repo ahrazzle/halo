@@ -122,6 +122,47 @@ class GradientClippingMixin:
 
         self.accelerator.clip_grad_norm_ = qlora_clip_grad_norm_
 
+    def _install_deferred_clip(self) -> None:
+        """Defer the clip scale to an optimizer exposing ``defer_grad_scale`` (AdamWBF16) on single-GPU or
+        replicated-DDP runs, avoiding an in-place ``_foreach_mul_`` pass over every gradient."""
+        accelerator = getattr(self, "accelerator", None)
+        base_clip = getattr(accelerator, "clip_grad_norm_", None)
+        if base_clip is None:
+            return
+
+        def deferred_clip_grad_norm_(parameters, max_norm, norm_type=2):
+            dist_type = str(getattr(accelerator, "distributed_type", "NO")).split(".")[-1]
+            if (
+                norm_type != 2
+                or getattr(self, "_fsdp_wrapped", False)
+                or getattr(self, "_accelerate_manages_fsdp", False)
+                or getattr(self, "_device_mesh", None) is not None
+                or getattr(self, "_ep_config", None) is not None
+                or getattr(self, "_pp_chain_group", None) is not None
+                or getattr(accelerator, "scaler", None) is not None
+                or getattr(getattr(self, "optimizer", None), "scaler", None) is not None
+                or getattr(accelerator, "is_deepspeed_enabled", False)
+                or dist_type not in ("NO", "MULTI_GPU")
+            ):
+                return base_clip(parameters, max_norm, norm_type)
+            params = trainable_clip_params(parameters)
+            if not params:
+                return torch.tensor(0.0, device=current_device())
+            if any(isinstance(p.grad, DTensor) for p in params if p.grad is not None):
+                return base_clip(params, max_norm, norm_type)
+            deferred = self._grad_scale_deferring_optimizer(params) if is_clipping_enabled(max_norm) else None
+            if deferred is None:
+                return base_clip(params, max_norm, norm_type)
+            shards = local_grad_shards(params)
+            if not shards:
+                return torch.zeros((), device=current_device(), dtype=torch.float32)
+            norms = torch._foreach_norm(shards, dtype=torch.float32)
+            total_norm = torch.linalg.vector_norm(torch.stack(norms)).to(current_device())
+            deferred.defer_grad_scale(clip_coefficient(float(max_norm), total_norm))
+            return total_norm
+
+        accelerator.clip_grad_norm_ = deferred_clip_grad_norm_
+
     def _global_norm_clip(self, path: str, sync: Callable[[list], None], *, defer_to_optimizer: bool):
         """A ``clip_grad_norm_`` that runs ``sync``, then clips to the global L2 norm; with ``defer_to_optimizer`` the
         coefficient goes to :meth:`_grad_scale_deferring_optimizer` instead of a pass over the grads."""

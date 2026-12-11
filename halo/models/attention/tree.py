@@ -48,7 +48,7 @@ logger = logging.getLogger(__name__)
 _SPLIT_FORM_IMPLEMENTATION = "flash_attention_4"
 
 # Their varlen kernels take more keys than queries per sequence and align the causal mask and the window bottom-right.
-TREE_ATTN_IMPLEMENTATIONS = (_SPLIT_FORM_IMPLEMENTATION, "flash_attention_2")
+TREE_ATTN_IMPLEMENTATIONS = (_SPLIT_FORM_IMPLEMENTATION, "flash_attention_3", "flash_attention_2")
 
 _RECURRENCE_STATE_ARGS = ("initial_state", "output_final_state", "cu_seqlens", "cu_seqlens_cpu")
 _RECURRENCE_L2NORM_FLAG = "use_qk_l2norm_in_kernel"
