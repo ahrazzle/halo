@@ -15,6 +15,7 @@ is unset.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from decimal import Decimal
 from fractions import Fraction
 import hashlib
 import json
@@ -1007,7 +1008,7 @@ def mcnemar_exact_binomial(
         "b_lora_improved": b,
         "c_lora_regressed": c,
         "mcnemar_exact_two_sided_p_q": f"{p_q.numerator}/{p_q.denominator}",
-        "mcnemar_exact_two_sided_p_dec": f"{float(p_q):.6f}",
+        "mcnemar_exact_two_sided_p_dec": f"{Decimal(p_q.numerator) / p_q.denominator:.12g}",
     }
 
 

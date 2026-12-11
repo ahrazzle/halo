@@ -54,7 +54,9 @@ checked the type of a symmetry answer and could count a keyword hit. The
 normalized NONE and prefix diagnostics remain separate from answer scoring.
 The new grader requires a complete, typed JSON answer matching the reference.
 Missing image-only targets and keyword-only tasks have null utility and are
-excluded from the paired utility denominator. A new paired run is required.
+excluded from the paired utility denominator. In this split only the nine
+geometry items have scorable answer keys for text-only inputs. A new paired
+run is required.
 No constructed example is presented as an observed response.
 
 ## Rebuild the frozen data

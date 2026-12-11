@@ -620,6 +620,16 @@ class TestOrthTriadEvalCore(unittest.TestCase):
                 core.verify_sha256sums(snap)
             self.assertEqual(ctx_path.exception.code, "ERR_SHA256SUMS_PATH")
 
+    def test_small_p_values_and_banked_comparison(self) -> None:
+        promoted = [True] * 41 + [False]
+        against_base = core.mcnemar_exact_binomial([False] * 42, promoted, lower_is_better=False)
+        self.assertEqual(against_base["mcnemar_exact_two_sided_p_q"], "1/1099511627776")
+        self.assertAlmostEqual(float(against_base["mcnemar_exact_two_sided_p_dec"]), 2 ** -40, delta=1e-24)
+        banked = [False] * 4 + [True] * 38
+        paired = core.mcnemar_exact_binomial(banked, promoted, lower_is_better=False)
+        self.assertEqual((paired["b_lora_improved"], paired["c_lora_regressed"]), (4, 1))
+        self.assertEqual(paired["mcnemar_exact_two_sided_p_q"], "3/8")
+
     def test_09_exact_mcnemar_and_wilson(self) -> None:
         m = core.mcnemar_exact_binomial([False] * 42, [True] * 38 + [False] * 4, lower_is_better=False)
         self.assertEqual(m["b_lora_improved"], 38)

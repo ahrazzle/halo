@@ -75,7 +75,7 @@ finetune:
   dataset: https://huggingface.co/datasets/ahrazzle/muse-glimmer-30b-orthtriad-offline-grpo-dataset
   dataset_code: scripts/data/generate_ft_meta.py
   generated_with:
-  - 'local: deterministic scene and preference construction with recorded SAM 3.1 telemetry'
+  - 'local: SAM 3.1'
   eval_command: python3 -B scripts/eval/run_orthtriad_eval.py --model meta-models/Muse-Glimmer-30B --model-revision
     1297fd7dfeac4598948a5d15886968435c81c2b7 --adapter ahrazzle/muse-glimmer-30b-orthtriad-lora --eval-dataset
     ahrazzle/muse-glimmer-30b-orthtriad-offline-grpo-dataset --max-new-tokens 1024 --reasoning-effort low --seeds
@@ -103,7 +103,7 @@ agents:
   model: GPT-6
 notes: Exploratory exact paired McNemar tests. The promoted adapter scored 41/42 vs 38/42 banked, +7.14 pp,
   (4,1), p=0.375 two-sided and p=0.1875 one-sided for improvement. Against the unadapted 0/42 base, (41,0)
-  gives p=9.095e-13 two-sided. Both adapters scored 42/42 for prefixed SYM-2P IDs vs 22/42 base. See competition/EVALUATION_AUDIT.md
+  gives p=9.095e-13 two-sided. Both adapters scored 42/42 for prefixed SYM-2P IDs vs 22/42 base. We built preferences deterministically from recorded SAM telemetry. See competition/EVALUATION_AUDIT.md
   for the receipt correction.
 limitations: PI_GATE_OR_RERUN_REQUIRED. Errors on ctl_bom_055 informed 20 jitter examples. The 113 prompts
   are development evidence only. Text inputs omit image-only identifiers. Strict answer scoring needs a new
