@@ -67,6 +67,7 @@ from halo.trainers.grpo.objective.offline_loss import (
     offline_loss_normalizer,
     offline_token_objective,
 )
+from halo.trainers.grpo.objective.wave_guards import WishartMobiusLoRACallback, wishart_mobius_lora_penalty
 from halo.trainers.grpo.offline.group_rows import tokenize_offline_splits
 from halo.trainers.grpo.offline.group_sampler import GroupedLoaderMixin
 from halo.trainers.grpo.offline.offline_rules import (
@@ -229,6 +230,15 @@ class OfflineGRPOTrainer(
         if self.ref_model is not None and args.disable_dropout:
             disable_dropout_in_model(self.ref_model)
         callbacks = self._with_min_log_prob_scheduler(args, model, callbacks)
+        if getattr(args, "wishart_mobius_lora_weight", 0.0) > 0.0:
+            if callbacks is None:
+                callbacks = []
+            callbacks.append(
+                WishartMobiusLoRACallback(
+                    a=args.wishart_mobius_lora_a,
+                    interval=args.wishart_mobius_lora_interval,
+                )
+            )
 
         super().__init__(
             model,
@@ -273,6 +283,10 @@ class OfflineGRPOTrainer(
                 f"generation budget. A zero or negative constant divides the loss by zero or flips its sign."
             )
         self.beta = args.kl_beta
+        self.use_detreduce_tsd = bool(getattr(args, "use_detreduce_tsd", False))
+        self.wishart_mobius_lora_weight = float(getattr(args, "wishart_mobius_lora_weight", 0.0))
+        self.wishart_mobius_lora_a = float(getattr(args, "wishart_mobius_lora_a", 0.15))
+        self.wishart_mobius_lora_interval = int(getattr(args, "wishart_mobius_lora_interval", 8))
         if is_global_main_process():
             logger.info(f"Using loss type: {self.loss_type}")
             logger.info(f"Using PG formulation: {args.policy_gradient_formulation}")
@@ -397,7 +411,15 @@ class OfflineGRPOTrainer(
             loss_type=self.loss_type,
             max_completion_length=self.max_completion_length,
             normalizer=normalizer,
+            use_detreduce_tsd=self.use_detreduce_tsd,
         )
+        if (
+            model.training
+            and self.wishart_mobius_lora_weight > 0.0
+            and (self.state.global_step % self.wishart_mobius_lora_interval) == 0
+        ):
+            wm_pen, _ = wishart_mobius_lora_penalty(model, a=self.wishart_mobius_lora_a)
+            loss = loss + self.wishart_mobius_lora_weight * wm_pen.to(device=loss.device, dtype=loss.dtype)
 
         self._record_sign_metrics(sample_values, advantages, completion_mask)
         return loss

@@ -1,10 +1,18 @@
-# HALO v1.3.1 Portable Offline-GRPO Recipe — Muse-Glimmer-30B (500-step DAPO, 2x Benign ALLOW)
+# HALO v1.3.1 Ultimate Portable Offline-GRPO Recipe — Muse-Glimmer-30B (U-2 + LPI-14, 680-step DAPO)
 # Base reference: whitecircle/halo@competition f46dfdbb0bd1217101ed308fd449485d0602d01e (Halo v1.3.1)
-# Launch (1x H200; auto-materializes data/muse_glimmer_offline_grpo_train_allow2x.jsonl from HF):
+# Fixes all v1.3.1 root causes:
+#   1. bf16_optimizer: false -> eliminates AdamWBF16 stochastic-rounding stall on 191.7M LoRA (+1.53 GiB VRAM)
+#   2. attn_implementation: sdpa -> lowest single-row gradient variance on Muse-Glimmer, portable Hopper + Blackwell
+#   3. warmup_steps: 15, max_steps: 680 (~1.08 epochs -> 100% coverage of all 631 training groups)
+#   4. advantage_method: z_norm + Dataset v2 (ctl_bom_031 fixed + prompt-grounded zm:/tk- + explicit ""/null negatives)
+#   5. U-2 DetReduce-TSD (Q_safe int64 order-invariant sums) + LPI-14 subcritical Wishart-Mobius LoRA (a=0.15)
+# Launch (1x H200; auto-materializes data/muse_glimmer_offline_grpo_train_allow2x.jsonl):
 #   bash scripts/run_train_ft_meta.sh
 
 model_name_or_path: meta-models/Muse-Glimmer-30B
 model_revision: 1297fd7dfeac4598948a5d15886968435c81c2b7
+attn_implementation: sdpa
+bf16_optimizer: false
 chat_template: jinja-templates/muse-glimmer/muse-glimmer-reasoning-effort.jinja
 force_chat_template: true
 use_liger_kernel: false
@@ -14,6 +22,11 @@ dataset:
 test_size: 0.05
 
 loss_type: dapo
+advantage_method: z_norm
+use_detreduce_tsd: true
+wishart_mobius_lora_weight: 0.01
+wishart_mobius_lora_a: 0.15
+wishart_mobius_lora_interval: 8
 kl_beta: 0.05
 min_log_prob: -3.0
 initial_min_log_prob: -0.5
@@ -26,16 +39,17 @@ gradient_checkpointing_kwargs:
   use_reentrant: false
 learning_rate: 8.0e-06
 lr_scheduler_type: cosine
-max_steps: 500
+warmup_steps: 15
+max_steps: 680
 max_prompt_length: 1024
 max_completion_length: 2048
 
-output_dir: checkpoints/orthtriad-muse-glimmer-30b-dapo500
+output_dir: checkpoints/orthtriad-muse-glimmer-30b-dapo680-u2
 eval_strategy: steps
-eval_steps: 110
+eval_steps: 136
 generate_eval_examples: false
 save_strategy: steps
-save_steps: 250
+save_steps: 340
 save_total_limit: 2
 save_only_model: true
 report_to: none

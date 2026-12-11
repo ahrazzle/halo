@@ -11,6 +11,7 @@ from accelerate.utils import gather
 from scipy import stats
 
 from halo.runtime.consensus import rank_consensus
+from halo.trainers.grpo.objective.wave_guards import asymmetric_clip_dr_grpo
 
 # Matches TRL, so env-, online- and offline-GRPO agree on near-degenerate groups.
 STD_EPS = 1e-4
@@ -53,12 +54,17 @@ def _robust(rewards: np.ndarray) -> np.ndarray:
     return np.zeros_like(rewards) if iqr == 0 else (rewards - np.median(rewards)) / iqr
 
 
+def _asym_dr_grpo(rewards: np.ndarray) -> np.ndarray:
+    return asymmetric_clip_dr_grpo(rewards, use_detreduce=True)
+
+
 GROUP_ADVANTAGE_METHODS: dict[str, Callable[[np.ndarray], np.ndarray]] = {
     "z_norm": _z_norm,
     "minmax": _minmax,
     "quantile_norm": _quantile_norm,
     "quantile_uniform": _quantile_uniform,
     "robust": _robust,
+    "asym_dr_grpo": _asym_dr_grpo,
 }
 
 
@@ -93,7 +99,11 @@ def compute_group_advantages(
             emphasis_factor = float(best_completion_emphasis)
 
         if emphasis_factor > 1.0:
-            advantages[rewards_array == np.max(rewards_array)] *= emphasis_factor
+            best_mask = rewards_array == np.max(rewards_array)
+            if method == "asym_dr_grpo":
+                # Preserve exact sign invariance: never amplify non-positive advantages on 0-pass groups.
+                best_mask = best_mask & (advantages > 0.0)
+            advantages[best_mask] *= emphasis_factor
 
     return np.clip(advantages, -10.0, 10.0).tolist()
 

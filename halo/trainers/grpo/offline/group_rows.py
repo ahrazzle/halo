@@ -34,6 +34,7 @@ from halo.models.introspection.context_window import is_bounded_length
 from halo.runtime.consensus import reject_across_ranks
 from halo.runtime.ranks import is_global_main_process
 from halo.trainers.grpo.objective.advantages import compute_group_advantages
+from halo.trainers.grpo.objective.wave_guards import select_difficulty_anchor_indices
 
 logger = logging.getLogger(__name__)
 
@@ -250,6 +251,31 @@ def tokenize_offline_splits(
     )
 
     def tokenize_split(dataset, split: str):
+        if split == "training" and getattr(args, "difficulty_anchor_filter", False):
+            group_rewards = list(dataset["rewards"])
+            group_keys = [
+                str(dataset["id"][i]) if "id" in dataset.column_names else str(dataset["prompt"][i])
+                for i in range(len(dataset))
+            ]
+            pass_threshold = getattr(args, "difficulty_anchor_pass_threshold", 0.5)
+            selection = select_difficulty_anchor_indices(
+                group_rewards,
+                group_keys,
+                hard_keep_rate=getattr(args, "hard_anchor_keep_rate", 0.10),
+                easy_keep_rate=getattr(args, "easy_anchor_keep_rate", 0.05),
+                pass_threshold=pass_threshold,
+            )
+            selected_indices = selection["selected_indices"]
+            if not selected_indices:
+                raise ValueError("difficulty_anchor_filter removed every training group; check group rewards.")
+            if is_global_main_process():
+                logger.info(
+                    "difficulty_anchor_filter (%s, pass_threshold=%s): %s",
+                    split,
+                    pass_threshold,
+                    selection["counts"],
+                )
+            dataset = dataset.select(selected_indices)
         num_groups_in = len(dataset)
         tokenized = coordinated_map(
             dataset,

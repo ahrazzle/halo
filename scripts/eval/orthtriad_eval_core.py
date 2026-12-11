@@ -33,7 +33,7 @@ from typing import Any, Mapping, Sequence
 WC_API_VERSION = "2026-06-01"
 DEFAULT_WC_API_URL = "https://us.whitecircle.com/api/event"
 DEFAULT_WC_ENVIRONMENT_ID = "orthtriad-halo-eval"
-DEFAULT_WC_MIN_INTERVAL_S = 0.22
+DEFAULT_WC_MIN_INTERVAL_S = 0.12
 DEFAULT_WC_MAX_RETRIES = 3
 
 _WC_LAST_CALL_MONO: float = 0.0

@@ -6,7 +6,11 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${REPO_ROOT}"
 
-PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/data/export_ft_meta.py
+if [[ -n "${LOCAL_DATASET_DIR:-}" ]]; then
+  PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/data/export_ft_meta.py --local-dataset-dir "${LOCAL_DATASET_DIR}" --force
+else
+  PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/data/export_ft_meta.py
+fi
 
 NORM_ARGS=()
 while [[ $# -gt 0 ]]; do
@@ -36,6 +40,7 @@ if [[ "${HAS_REPORT_TO}" -eq 0 ]]; then
 fi
 
 exec env PYTHONDONTWRITEBYTECODE=1 \
+  PYTHONPATH="${REPO_ROOT}${PYTHONPATH:+:${PYTHONPATH}}" \
   PYTORCH_CUDA_ALLOC_CONF="${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}" \
   torchrun --nproc_per_node="${NPROC_PER_NODE:-1}" \
   scripts/training/grpo/offline.py configs/orthtriad_ft_meta.yaml \
