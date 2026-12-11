@@ -3,7 +3,7 @@
 # Fixes all v1.3.1 root causes:
 #   1. bf16_optimizer: false -> eliminates AdamWBF16 stochastic-rounding stall on 191.7M LoRA (+1.53 GiB VRAM)
 #   2. attn_implementation: sdpa -> lowest single-row gradient variance on Muse-Glimmer, portable Hopper + Blackwell
-#   3. warmup_steps: 15, max_steps: 680 (~1.08 epochs -> 100% coverage of all 631 training groups)
+#   3. warmup_steps: 15, max_steps: 360 (~1.08 epochs -> 100% coverage of all 631 training groups)
 #   4. advantage_method: z_norm + Dataset v2 (ctl_bom_031 fixed + prompt-grounded zm:/tk- + explicit ""/null negatives)
 #   5. U-2 DetReduce-TSD (Q_safe int64 order-invariant sums) + LPI-14 subcritical Wishart-Mobius LoRA (a=0.15)
 # Launch (1x H200; auto-materializes data/muse_glimmer_offline_grpo_train_allow2x.jsonl):
@@ -40,16 +40,16 @@ gradient_checkpointing_kwargs:
 learning_rate: 8.0e-06
 lr_scheduler_type: cosine
 warmup_steps: 15
-max_steps: 680
+max_steps: 360
 max_prompt_length: 1024
 max_completion_length: 2048
 
-output_dir: checkpoints/orthtriad-muse-glimmer-30b-dapo680-u2
+output_dir: checkpoints/orthtriad-muse-glimmer-30b-dapo360-u2
 eval_strategy: steps
-eval_steps: 136
+eval_steps: 90
 generate_eval_examples: false
 save_strategy: steps
-save_steps: 340
+save_steps: 180
 save_total_limit: 2
 save_only_model: true
 report_to: none
