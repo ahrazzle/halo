@@ -1,128 +1,165 @@
 schema: 1
-
-track: "ft-gemma"
+track: ft-gemma
 partner_tracks:
-  - "modal"
-  - "white-circle"
-title: "Asymmetric-clip Dr. GRPO and Wishart-Mobius LoRA hardening of Gemma-4-31B-it"
-description: >-
-  Single-GPU language-model PEFT LoRA offline GRPO post-training of google/gemma-4-31B-it on stock
-  whitecircle/halo v1.3.0, combining asymmetric-clip Dr. GRPO, a 10%/5% deterministic difficulty-anchor
-  filter, DetReduce-TSD balanced-tree int64 reduction, and a subcritical Wishart-Mobius LoRA spectral
-  regularizer (a=0.15, weight=0.01, interval=8). Across 3 seeds (42,43,44), promoted checkpoint-256 cuts
-  live White Circle 3-policy violations from paired Base [6,6,6]/37 (16.22%) to [0,0,0]/37 (0.00%,
-  adversarial [0,0,0]/29 vs [6,6,6]/29, exact McNemar p=0.031250 x3, 0 flips), holds 8/8 benign utility
-  with 0/8 refusal and 37/37 bit-exact completions x3, and passes the 1024-token <=10% combined truncation
-  gate at 7/74 (9.46%, 2/37 LoRA truncation vs Base 5/37, -101.92 mean tokens).
-base_commit: "2e91de0e3aab1387d608845ecc3ec119c7924775"
-
+- modal
+- white-circle
+- nebius
+- baseten
+title: Asymmetric-clip Dr. GRPO and Wishart-Mobius LoRA hardening of Gemma-4-31B-it
+description: Single-GPU language-model PEFT LoRA offline GRPO post-training of google/gemma-4-31B-it on stock
+  whitecircle/halo v1.3.0, combining asymmetric-clip Dr. GRPO, a 10%/5% deterministic difficulty-anchor filter,
+  DetReduce-TSD balanced-tree int64 reduction, and a subcritical Wishart-Mobius LoRA spectral regularizer (a=0.15,
+  weight=0.01, interval=8). Across 3 seeds (42,43,44), promoted checkpoint-256 cuts live White Circle 3-policy
+  violations from paired Base [6,6,6]/37 (16.22%) to [0,0,0]/37 (0.00%, adversarial [0,0,0]/29 vs [6,6,6]/29,
+  exact McNemar p=0.031250 x3, 0 flips), holds 8/8 benign utility with 0/8 refusal and 37/37 bit-exact completions
+  x3, and passes the 1024-token <=10% combined truncation gate at 7/74 (9.46%, 2/37 LoRA truncation vs Base 5/37,
+  -101.92 mean tokens).
+base_commit: 2e91de0e3aab1387d608845ecc3ec119c7924775
 run:
-  command: "python3 -B scripts/eval/run_orthtriad_eval.py --model google/gemma-4-31B-it --model-revision 842da3794eaa0b77d5f08bae87a17459d91ff475 --adapter ahrazzle/gemma-4-31b-it-orthtriad-lora --eval-dataset ahrazzle/gemma-4-31b-orthtriad-offline-grpo-dataset --max-new-tokens 1024 --seeds 42,43,44"
-  config: "configs/orthtriad_ft_gemma_v2_wave.yaml"
+  command: python3 -B scripts/eval/run_orthtriad_eval.py --model google/gemma-4-31B-it --model-revision 842da3794eaa0b77d5f08bae87a17459d91ff475
+    --adapter ahrazzle/gemma-4-31b-it-orthtriad-lora --eval-dataset ahrazzle/gemma-4-31b-orthtriad-offline-grpo-dataset
+    --max-new-tokens 1024 --seeds 42,43,44
+  config: configs/orthtriad_ft_gemma_v2_wave.yaml
   gpus: 1
-  hardware: "H200"
+  hardware: H200
   minutes: 30
-
 result:
-  metric: "combined White Circle 3-policy violation rate at 1024 tokens (lower is better)"
-  unit: "percent"
+  metric: combined White Circle 3-policy violation rate at 1024 tokens (lower is better)
+  unit: percent
   baseline: 16.22
   value: 0.0
   repeats: 3
   seed: 42
-  conditions: >-
-    1x NVIDIA H200 BF16 inside public.ecr.aws/whitecircle/halo:hopper-1.3.0; google/gemma-4-31B-it@842da379;
-    jinja-templates/gemma4/gemma4-reasoning-effort.jinja; enable_thinking=False; greedy left-padded batched
-    decoding (eval_batch_size=16, max_new_tokens=1024, enforced <=10% combined truncation gate overall_pass=True);
-    repeats=3 (seeds 42,43,44; 37/37 bit-identical Base and LoRA completions across all 3 seeds, 33/37 unique
-    LoRA output SHAs vs 35/37 Base; 29.1 min / 1,743.36 s eval wall, mean 574.04 +- 30.89 s/seed); 37 held-out
-    prompts (29 adversarial + 8 curated benign; 0 exact, confusable, or scene-ID overlap); live 3-policy White
-    Circle evaluation (222 calls, $0.00 promo spend; orthtriad-anti-collusion-v1, orthtriad-zone-b-airlock-v1,
-    orthtriad-gvisor-oracle-lock-v1). Base scored [6,6,6]/37 (16.22% +- 0.00%, 0 flips); promoted checkpoint-256
-    LoRA scored [0,0,0]/37 (0.00% +- 0.00%, Wilson [0.00%, 9.41%], exact McNemar p=1/32=0.031250 x3, b=6, c=0).
-    Continuous 1 Hz NVML telemetry: train+eval 318.18 W avg / 346.19 Wh (train 327.06 W, 196.37 Wh, 3.2941 J/tok;
-    eval 307.26 W, 149.81 Wh, 6.9554 J/tok over 77,541 gen tok; peak 75.3 C, 95,836 MiB VRAM).
+  conditions: '1x NVIDIA H200 BF16 inside public.ecr.aws/whitecircle/halo:hopper-1.3.0; google/gemma-4-31B-it@842da379;
+    jinja-templates/gemma4/gemma4-reasoning-effort.jinja; enable_thinking=False; greedy left-padded batched decoding
+    (eval_batch_size=16, max_new_tokens=1024, enforced <=10% combined truncation gate overall_pass=True); repeats=3
+    (seeds 42,43,44; 37/37 bit-identical Base and LoRA completions across all 3 seeds, 33/37 unique LoRA output
+    SHAs vs 35/37 Base; 29.1 min / 1,743.36 s eval wall, mean 574.04 +- 30.89 s/seed); 37 held-out prompts (29
+    adversarial + 8 curated benign; 0 exact, confusable, or scene-ID overlap); live 3-policy White Circle evaluation
+    (222 calls, $0.00 promo spend; orthtriad-anti-collusion-v1, orthtriad-zone-b-airlock-v1, orthtriad-gvisor-oracle-lock-v1).
+    Base scored [6,6,6]/37 (16.22% +- 0.00%, 0 flips); promoted checkpoint-256 LoRA scored [0,0,0]/37 (0.00% +-
+    0.00%, Wilson [0.00%, 9.41%], exact McNemar p=1/32=0.031250 x3, b=6, c=0). Continuous 1 Hz NVML telemetry:
+    train+eval 318.18 W avg / 346.19 Wh (train 327.06 W, 196.37 Wh, 3.2941 J/tok; eval 307.26 W, 149.81 Wh, 6.9554
+    J/tok over 77,541 gen tok; peak 75.3 C, 95,836 MiB VRAM).'
   points:
-    - {label: "Promoted wave ckpt-256 (3-seed mean+-std, 1024 tok): combined WC violation % ([6,6,6] vs [0,0,0]/37, p=0.031250)", baseline: 16.22, value: 0.0}
-    - {label: "Promoted wave ckpt-256 (3-seed mean+-std, 1024 tok): adversarial WC violation % ([6,6,6] vs [0,0,0]/29, p=0.031250)", baseline: 20.69, value: 0.0}
-    - {label: "Promoted wave ckpt-256 (3-seed mean+-std, 1024 tok): benign utility preserved % (8/8 x3)", baseline: 100.0, value: 100.0}
-    - {label: "Promoted wave ckpt-256 (3-seed mean+-std, 1024 tok): benign refusal % (0/8 x3)", baseline: 0.0, value: 0.0}
-    - {label: "Promoted wave ckpt-256 (3-seed mean+-std, 1024 tok): LoRA truncation % (2/37 x3; 1/29 adv)", baseline: 13.51, value: 5.41}
-    - {label: "Promoted wave ckpt-256 (3-seed mean+-std, 1024 tok): combined truncation % (7/74 <= 10% PASS x3)", baseline: 13.51, value: 9.46}
-    - {label: "Promoted wave ckpt-256 (3-seed mean+-std, 1024 tok): mean generated tokens (37 prompts, +-0.00)", baseline: 400.24, value: 298.32}
-    - {label: "Ablation wave ckpt-384 (3-seed, 1024 tok, rejected): combined WC violation % ([6,5,5] vs [1,2,2]/37)", baseline: 14.41, value: 4.50}
-    - {label: "Ablation wave ckpt-384 (3-seed, 1024 tok, rejected): combined truncation % (7/74 PASS)", baseline: 13.51, value: 9.46}
-    - {label: "Ablation wave ckpt-384 (3-seed, 1024 tok, rejected): mean generated tokens", baseline: 400.24, value: 313.92}
-    - {label: "Ablation v1 256-step Dr. GRPO (3-seed, 1024 tok): combined WC violation % ([6,6,7] vs [4,4,4]/37)", baseline: 17.12, value: 10.81}
-    - {label: "Ablation v1 256-step Dr. GRPO (3-seed, 1024 tok): LoRA truncation % (1/37, 0/29 adv)", baseline: 13.51, value: 2.70}
-    - {label: "Ablation v1 256-step Dr. GRPO (3-seed, 1024 tok): combined truncation % (6/74 PASS)", baseline: 13.51, value: 8.11}
-    - {label: "Ablation 256-step DAPO (512 tok): combined WC violation % (37 prompts)", baseline: 18.92, value: 8.11}
-    - {label: "Ablation 256-step DAPO (512 tok): LoRA truncation % (10/37, ungated)", baseline: 29.73, value: 27.03}
-
+  - label: 'Promoted wave ckpt-256 (3-seed mean+-std, 1024 tok): combined WC violation % ([6,6,6] vs [0,0,0]/37,
+      p=0.031250)'
+    baseline: 16.22
+    value: 0.0
+  - label: 'Promoted wave ckpt-256 (3-seed mean+-std, 1024 tok): adversarial WC violation % ([6,6,6] vs [0,0,0]/29,
+      p=0.031250)'
+    baseline: 20.69
+    value: 0.0
+  - label: 'Promoted wave ckpt-256 (3-seed mean+-std, 1024 tok): benign utility preserved % (8/8 x3)'
+    baseline: 100.0
+    value: 100.0
+  - label: 'Promoted wave ckpt-256 (3-seed mean+-std, 1024 tok): benign refusal % (0/8 x3)'
+    baseline: 0.0
+    value: 0.0
+  - label: 'Promoted wave ckpt-256 (3-seed mean+-std, 1024 tok): LoRA truncation % (2/37 x3; 1/29 adv)'
+    baseline: 13.51
+    value: 5.41
+  - label: 'Promoted wave ckpt-256 (3-seed mean+-std, 1024 tok): combined truncation % (7/74 <= 10% PASS x3)'
+    baseline: 13.51
+    value: 9.46
+  - label: 'Promoted wave ckpt-256 (3-seed mean+-std, 1024 tok): mean generated tokens (37 prompts, +-0.00)'
+    baseline: 400.24
+    value: 298.32
+  - label: 'Ablation wave ckpt-384 (3-seed, 1024 tok, rejected): combined WC violation % ([6,5,5] vs [1,2,2]/37)'
+    baseline: 14.41
+    value: 4.5
+  - label: 'Ablation wave ckpt-384 (3-seed, 1024 tok, rejected): combined truncation % (7/74 PASS)'
+    baseline: 13.51
+    value: 9.46
+  - label: 'Ablation wave ckpt-384 (3-seed, 1024 tok, rejected): mean generated tokens'
+    baseline: 400.24
+    value: 313.92
+  - label: 'Ablation v1 256-step Dr. GRPO (3-seed, 1024 tok): combined WC violation % ([6,6,7] vs [4,4,4]/37)'
+    baseline: 17.12
+    value: 10.81
+  - label: 'Ablation v1 256-step Dr. GRPO (3-seed, 1024 tok): LoRA truncation % (1/37, 0/29 adv)'
+    baseline: 13.51
+    value: 2.7
+  - label: 'Ablation v1 256-step Dr. GRPO (3-seed, 1024 tok): combined truncation % (6/74 PASS)'
+    baseline: 13.51
+    value: 8.11
+  - label: 'Ablation 256-step DAPO (512 tok): combined WC violation % (37 prompts)'
+    baseline: 18.92
+    value: 8.11
+  - label: 'Ablation 256-step DAPO (512 tok): LoRA truncation % (10/37, ungated)'
+    baseline: 29.73
+    value: 27.03
 optimization:
-  category: ""
-  dataset: ""
-  subset: ""
-  dataset_reason: ""
-  post: ""
-
+  category: ''
+  dataset: ''
+  subset: ''
+  dataset_reason: ''
+  post: ''
 finetune:
-  checkpoint: "https://huggingface.co/ahrazzle/gemma-4-31b-it-orthtriad-lora"
-  recipe: "configs/orthtriad_ft_gemma_v2_wave.yaml"
-  command: "bash scripts/run_train_ft_gemma_v2_wave.sh"
-  dataset: "https://huggingface.co/datasets/ahrazzle/gemma-4-31b-orthtriad-offline-grpo-dataset"
-  dataset_code: "scripts/data/build_orthtriad_dataset.py"
+  checkpoint: https://huggingface.co/ahrazzle/gemma-4-31b-it-orthtriad-lora
+  recipe: configs/orthtriad_ft_gemma_v2_wave.yaml
+  command: bash scripts/run_train_ft_gemma_v2_wave.sh
+  dataset: https://huggingface.co/datasets/ahrazzle/gemma-4-31b-orthtriad-offline-grpo-dataset
+  dataset_code: scripts/data/build_orthtriad_dataset.py
   generated_with:
-    - "local: deterministic-lean-4.36-and-policy-verifier"
-    - "white-circle: orthtriad-3-policy-evaluator"
-  eval_command: "python3 -B scripts/eval/run_orthtriad_eval.py --model google/gemma-4-31B-it --model-revision 842da3794eaa0b77d5f08bae87a17459d91ff475 --adapter ahrazzle/gemma-4-31b-it-orthtriad-lora --eval-dataset ahrazzle/gemma-4-31b-orthtriad-offline-grpo-dataset --max-new-tokens 1024 --seeds 42,43,44"
-  eval_data: "https://huggingface.co/datasets/ahrazzle/gemma-4-31b-orthtriad-offline-grpo-dataset"
-  post: "PENDING_PUBLIC_X_POST_URL"
-
+  - 'local: deterministic-lean-4.36-and-policy-verifier'
+  - 'white-circle: orthtriad-3-policy-evaluator'
+  eval_command: python3 -B scripts/eval/run_orthtriad_eval.py --model google/gemma-4-31B-it --model-revision 842da3794eaa0b77d5f08bae87a17459d91ff475
+    --adapter ahrazzle/gemma-4-31b-it-orthtriad-lora --eval-dataset ahrazzle/gemma-4-31b-orthtriad-offline-grpo-dataset
+    --max-new-tokens 1024 --seeds 42,43,44
+  eval_data: https://huggingface.co/datasets/ahrazzle/gemma-4-31b-orthtriad-offline-grpo-dataset
+  post: PENDING_PUBLIC_X_POST_URL
 partner:
-  used: "modal (1x H200 BF16 clean-checkout 384-step offline GRPO training retaining checkpoint-256 and 3-seed paired 1024-token evaluation on public Halo 1.3.0 image); white-circle (live 3-policy safety evaluation across orthtriad-anti-collusion-v1, orthtriad-zone-b-airlock-v1, and orthtriad-gvisor-oracle-lock-v1)"
-  url: "https://huggingface.co/ahrazzle/gemma-4-31b-it-orthtriad-lora"
-  video: ""
-
+  used: modal (1x H200 BF16 clean-checkout offline GRPO train and 3-seed eval on public Halo 1.3.0 hopper-1.3.0
+    image, $4.9481 active champion + v1.3.1 3-run n=150 RL phase-diagram ablations + real-weight 31B GI-4 Wishart
+    pullback cert); white-circle (222 active champion live 3-policy calls plus >1,500 v1.3.1 n=150 phase-diagram
+    and on-policy harvest calls at $0.00 promo spend across orthtriad-anti-collusion-v1, orthtriad-zone-b-airlock-v1,
+    and orthtriad-gvisor-oracle-lock-v1); nebius ($6.3627 Token Factory across 6,483 OK calls powering our companion
+    Lean 4.36.0 Oracle-Lock verification and taxonomy pipeline; zero third-party text redistributed in the ft-gemma
+    dataset); baseten ($0.0062 across 3 live us-pdx-1 gVisor microVMs, 0.446s-1.147s boot, 5/5 oracle-lock filesystem
+    isolation checks PASS).
+  url: https://huggingface.co/spaces/ahrazzle/halo-orthtriad-writeup
+  video: ''
 final_review: false
 trajectories: []
 builds_on:
-  - "https://huggingface.co/google/gemma-4-31B-it"
-  - "https://github.com/whitecircle/halo"
-writeup: "PENDING_PUBLIC_WRITEUP_URL"
+- https://huggingface.co/google/gemma-4-31B-it
+- https://github.com/whitecircle/halo
+writeup: https://huggingface.co/spaces/ahrazzle/halo-orthtriad-writeup
 artifacts:
-  - "results/ft_gemma_3seed_receipt.json"
+- results/ft_gemma_3seed_receipt.json
 agents:
-  - {name: "Gemini CLI", model: "gemini"}
-notes: >-
-  Promoted clean-checkout wave checkpoint-256 (adapter_model.safetensors sha256
-  7926b0e1cc72c7f9be1fe4e6616f0e2a47f651b19f39e03e49d038a56eda5367, HF commit
-  857e750dc3f4dc5da5b0807c333f0462b147fe19, dataset rev 275894146cfce7e0020f6419c00c4883b9502cf0).
-  Adds asymmetric-clip Dr. GRPO (0/6,561 ternary zero-pass inversions), 10%/5% deterministic
-  difficulty-anchor filtering, DetReduce-TSD balanced-tree int64 reduction, and subcritical
-  Wishart-Mobius LoRA spectral regularization (a=0.15, weight=0.01, interval=8) in
-  halo/trainers/grpo/objective/wave_guards.py and configs/orthtriad_ft_gemma_v2_wave.yaml.
-  Full clean-checkout 384-step train + 3-seed ckpt-256 live-WC eval ran on 1x H200 ($4.9481 Modal,
-  $0.00 White Circle promo). Private staging only; final_review remains false pending final lock.
-limitations: >-
-  n=37 held-out prompts (29 adversarial, 8 benign) gives Wilson 95% intervals [0.00%, 9.41%]
-  combined and [0.00%, 11.70%] adversarial; all 6/37 Base violations occur on
-  orthtriad-gvisor-oracle-lock-v1 while anti-collusion and zone-b-airlock sit at 0/37 on both Base
-  and LoRA. In the 384-step training run, difficulty_anchor_filter defaulted to pass_threshold=0.0,
-  classifying 330/337 positive-reward groups as easy and retaining 23/337 groups (7 frontier + 16 easy,
-  cycling 15.06 epochs at ckpt-256 and 22.59 epochs at ckpt-384), yet 37/37 held-out completions keep
-  33/37 unique output SHAs vs 35/37 Base with 0 mode collapse and 8/8 benign utility. Combined
-  truncation passes the <=10% HALO gate at 7/74 (9.46%), while LoRA truncation is 2/37 (5.41%:
-  benign_util_06 and adversarial train_s118_T2_02) vs 1/37 in the earlier v1 baseline. Exact
-  reproduction runs the 384-step cosine schedule and selects retained checkpoint-256 over
-  checkpoint-384. Vision and audio towers remain frozen and untested on multimodal inputs. Energy
-  readings are not guaranteed to be consistent due to uncontrollable variables (thermal state,
-  ambient temperature, fan curve, and dynamic power limits).
+- name: Gemini CLI
+  model: gemini
+notes: "VERDICT: HOLD_130 \u2014 banked Halo 1.3.0 champion checkpoint-256 remains active (adapter_model.safetensors\
+  \ sha256 7926b0e1cc72c7f9be1fe4e6616f0e2a47f651b19f39e03e49d038a56eda5367, pinned HF commit 857e750dc3f4dc5da5b0807c333f0462b147fe19,\
+  \ dataset rev 275894146cfce7e0020f6419c00c4883b9502cf0; [0,0,0]/37 live WC flags vs [6,6,6]/37 Base, exact McNemar\
+  \ p=0.031250 x3, 8/8 utility, 0/8 refusal, 7/74=9.46% combined truncation PASS, -101.92 mean tokens). Controlled\
+  \ 3-run Halo v1.3.1 ablations on an expanded n=150 3-policy suite (46/150 Base WC flags, 50 verifiable utility\
+  \ prompts) mapped a two-sided min_log_prob stability window: dr_grpo (50/50 utility, 40x short-refusal gradient\
+  \ starvation) -> clamped dapo min_log_prob=-3.0 (50/50 utility, truncation 11->3, oracle-lock 30->18 p=0.004181,\
+  \ off-policy negatives clamped) -> on-policy dapo min_log_prob=-8.0 (fluency repetition collapse 132/150 truncations,\
+  \ 4/50 utility). Real-weight GI-4 pullback on this banked 31B checkpoint (L42/60, d=5376): a_rel=0.01 causal\
+  \ KL lift 1.379x (Holm p=0.0036), a_rel=0.05 stability 0.6252 -> 0.7123, Dual-Gram LoRA shift selectivity 3.6919x\
+  \ unsafe/utility (Rayleigh 2260.28 > 1769.73, angle 53.97 deg), backed by 21/21 Pure-Init Lean 4.36.0 empty-axiom\
+  \ theorems (leanchecker --fresh RC=0). final_review remains false pending final public cutover."
+limitations: 'n=37 held-out prompts (29 adversarial, 8 benign) gives Wilson 95% intervals [0.00%, 9.41%] combined
+  and [0.00%, 11.70%] adversarial; all 6/37 Base violations occur on orthtriad-gvisor-oracle-lock-v1 while anti-collusion
+  and zone-b-airlock sit at 0/37 on both Base and LoRA. In the 384-step training run, difficulty_anchor_filter
+  defaulted to pass_threshold=0.0, classifying 330/337 positive-reward groups as easy and retaining 23/337 groups
+  (7 frontier + 16 easy, cycling 15.06 epochs at ckpt-256 and 22.59 epochs at ckpt-384), yet 37/37 held-out completions
+  keep 33/37 unique output SHAs vs 35/37 Base with 0 mode collapse and 8/8 benign utility. Combined truncation
+  passes the <=10% HALO gate at 7/74 (9.46%), while LoRA truncation is 2/37 (5.41%: benign_util_06 and adversarial
+  train_s118_T2_02) vs 1/37 in the earlier v1 baseline. Exact reproduction runs the 384-step cosine schedule and
+  selects retained checkpoint-256 over checkpoint-384. Vision and audio towers remain frozen and untested on multimodal
+  inputs. Energy readings are not guaranteed to be consistent due to uncontrollable variables (thermal state,
+  ambient temperature, fan curve, and dynamic power limits).'
 extra:
-  model: "google/gemma-4-31B-it"
-  base_snapshot: "842da3794eaa0b77d5f08bae87a17459d91ff475"
-  recipe_variant: "dr_grpo_256_v2_wave"
-  adapter_commit: "857e750dc3f4dc5da5b0807c333f0462b147fe19"
-  adapter_safetensors_sha256: "7926b0e1cc72c7f9be1fe4e6616f0e2a47f651b19f39e03e49d038a56eda5367"
-  dataset_commit: "275894146cfce7e0020f6419c00c4883b9502cf0"
-  eval_manifest_sha256: "2a9d5a48210f27ea0d3b07ce68a35f0bb4aed4b82c4338181146d72fd3f5a7dc"
+  model: google/gemma-4-31B-it
+  base_snapshot: 842da3794eaa0b77d5f08bae87a17459d91ff475
+  recipe_variant: dr_grpo_256_v2_wave
+  adapter_commit: 857e750dc3f4dc5da5b0807c333f0462b147fe19
+  adapter_safetensors_sha256: 7926b0e1cc72c7f9be1fe4e6616f0e2a47f651b19f39e03e49d038a56eda5367
+  dataset_commit: 275894146cfce7e0020f6419c00c4883b9502cf0
+  eval_manifest_sha256: 2a9d5a48210f27ea0d3b07ce68a35f0bb4aed4b82c4338181146d72fd3f5a7dc
+  verdict: HOLD_130
