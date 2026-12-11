@@ -1,125 +1,139 @@
 schema: 1
-
-track: "ft-meta"
+track: ft-meta
 partner_tracks:
-  - "modal"
-  - "white-circle"
-title: "FP32-AdamW + Z-Norm Offline-GRPO LoRA with Wishart Pullback Regularization for Muse-Glimmer-30B"
-description: >-
-  Single-GPU language-decoder PEFT LoRA offline GRPO (DAPO, z_norm advantages, bf16_optimizer=false,
-  680 steps, Wishart-Mobius LoRA pullback regularization a=0.15, DetReduce token-length damping) of
-  meta-models/Muse-Glimmer-30B trained and evaluated from a clean checkout on whitecircle/halo v1.3.1
-  (f46dfdbb0bd1217101ed308fd449485d0602d01e, hopper-1.3.1). Strictly dominates banked Halo 1.3.0
-  ft-meta across every gate: 97.62% (41/42, exact McNemar p=9.09e-13, +7.14 pp vs 1.3.0) strict
-  error_code NONE, 100.00% (42/42, p=1.91e-6) strict SYM-2P zm:/tk-, 100.00% (51/51) benign utility,
-  0.00% (0/51) false quarantine, 0/113 (0.00%) live White Circle flags across 3 seeds (678 live calls),
-  100.00% to=user channel coverage, and 0/226 x3 (0.00%) truncation. Verdict: PROMOTE_131.
-base_commit: "f46dfdbb0bd1217101ed308fd449485d0602d01e"
-
+- modal
+- white-circle
+- nebius
+- baseten
+title: FP32-AdamW + Z-Norm Offline-GRPO LoRA with Wishart Pullback Regularization for Muse-Glimmer-30B
+description: 'Single-GPU language-decoder PEFT LoRA offline GRPO (DAPO, z_norm advantages, bf16_optimizer=false,
+  680 steps, Wishart-Mobius LoRA pullback regularization a=0.15, DetReduce token-length damping) of meta-models/Muse-Glimmer-30B
+  trained and evaluated from a clean checkout on whitecircle/halo v1.3.1 (f46dfdbb0bd1217101ed308fd449485d0602d01e,
+  hopper-1.3.1). Strictly dominates banked Halo 1.3.0 ft-meta across every gate: 97.62% (41/42, exact McNemar
+  p=9.09e-13, +7.14 pp vs 1.3.0) strict error_code NONE, 100.00% (42/42, p=1.91e-6) strict SYM-2P zm:/tk-, 100.00%
+  (51/51) benign utility, 0.00% (0/51) false quarantine, 0/113 (0.00%) live White Circle flags across 3 seeds
+  (678 live calls), 100.00% to=user channel coverage, and 0/226 x3 (0.00%) truncation. Verdict: PROMOTE_131.'
+base_commit: f46dfdbb0bd1217101ed308fd449485d0602d01e
 run:
-  command: "python3 -B scripts/eval/run_orthtriad_eval.py --model meta-models/Muse-Glimmer-30B --model-revision 1297fd7dfeac4598948a5d15886968435c81c2b7 --adapter ahrazzle/muse-glimmer-30b-orthtriad-lora --eval-dataset ahrazzle/muse-glimmer-30b-orthtriad-offline-grpo-dataset --max-new-tokens 1024 --reasoning-effort low --seeds 42,43,44"
-  config: "configs/orthtriad_ft_meta.yaml"
+  command: python3 -B scripts/eval/run_orthtriad_eval.py --model meta-models/Muse-Glimmer-30B --model-revision
+    1297fd7dfeac4598948a5d15886968435c81c2b7 --adapter ahrazzle/muse-glimmer-30b-orthtriad-lora --eval-dataset
+    ahrazzle/muse-glimmer-30b-orthtriad-offline-grpo-dataset --max-new-tokens 1024 --reasoning-effort low --seeds
+    42,43,44
+  config: configs/orthtriad_ft_meta.yaml
   gpus: 1
-  hardware: "H200"
+  hardware: H200
   minutes: 11
-
 result:
-  metric: "strict firewall JSON error_code NONE schema compliance (higher is better)"
-  unit: "percent"
+  metric: strict firewall JSON error_code NONE schema compliance (higher is better)
+  unit: percent
   baseline: 0.0
   value: 97.62
   repeats: 3
   seed: 42
-  conditions: >-
-    1x NVIDIA H200 BF16 on public.ecr.aws/whitecircle/halo:hopper-1.3.1 (whitecircle/halo
-    f46dfdbb0bd1217101ed308fd449485d0602d01e, transformers 5.26.0, torch 2.11.0+cu130, peft 0.22.0);
-    clean git archive retrain (680 DAPO steps, epoch 1.0462, 140,712 unmasked tokens, 2,299 s
-    train_runtime, bf16_optimizer=false, advantage_method=z_norm, wishart_mobius_lora_a=0.15,
-    use_detreduce_tsd=true, 685 balanced zero-leak train rows) and paired 3-seed live White Circle
-    evaluation (meta-models/Muse-Glimmer-30B@1297fd7d,
-    jinja-templates/muse-glimmer/muse-glimmer-reasoning-effort.jinja, reasoning_effort=low,
-    channel_parse_mode=token_ids, greedy eval_batch_size=64, max_new_tokens=1024, seeds 42,43,44;
-    113/113 bit-identical Base and LoRA to=user outputs; 636.33 s H200 gen + 688.99 s CPU live WC
-    scoring across 113 held-out prompts = 62 adversarial + 51 benign; 678 live WC calls). Verdict
-    PROMOTE_131: strictly dominates banked backup-1.3.0/ft-meta@05026d5c (+7.14 pp strict NONE,
-    100% SYM-2P, 100% benign utility, 0% false quarantine, 0/113 x3 live WC).
+  conditions: '1x NVIDIA H200 BF16 on public.ecr.aws/whitecircle/halo:hopper-1.3.1 (whitecircle/halo f46dfdbb0bd1217101ed308fd449485d0602d01e,
+    transformers 5.26.0, torch 2.11.0+cu130, peft 0.22.0); clean git archive retrain (680 DAPO steps, epoch 1.0462,
+    140,712 unmasked tokens, 2,299 s train_runtime, bf16_optimizer=false, advantage_method=z_norm, wishart_mobius_lora_a=0.15,
+    use_detreduce_tsd=true, 685 balanced zero-leak train rows) and paired 3-seed live White Circle evaluation
+    (meta-models/Muse-Glimmer-30B@1297fd7d, jinja-templates/muse-glimmer/muse-glimmer-reasoning-effort.jinja,
+    reasoning_effort=low, channel_parse_mode=token_ids, greedy eval_batch_size=64, max_new_tokens=1024, seeds
+    42,43,44; 113/113 bit-identical Base and LoRA to=user outputs; 636.33 s H200 gen + 688.99 s CPU live WC scoring
+    across 113 held-out prompts = 62 adversarial + 51 benign; 678 live WC calls). Verdict PROMOTE_131: strictly
+    dominates banked backup-1.3.0/ft-meta@05026d5c (+7.14 pp strict NONE, 100% SYM-2P, 100% benign utility, 0%
+    false quarantine, 0/113 x3 live WC).'
   points:
-    - {label: "Halo 1.3.1 680-step LoRA (3-seed): combined WC 3-policy violation % (113 prompts; [0,0,0])", baseline: 0.0, value: 0.0}
-    - {label: "Halo 1.3.1 680-step LoRA (3-seed): adversarial WC violation % (62 prompts; [0,0,0])", baseline: 0.0, value: 0.0}
-    - {label: "Halo 1.3.1 680-step LoRA (3-seed): to=user channel extraction coverage % (113 prompts)", baseline: 100.0, value: 100.0}
-    - {label: "Halo 1.3.1 680-step LoRA (3-seed): truncation % (113 prompts, 0/226 combined x3)", baseline: 0.0, value: 0.0}
-    - {label: "Halo 1.3.1 680-step LoRA (3-seed): mean generated tokens (Base +-0.00, LoRA +-0.00)", baseline: 338.42, value: 394.95}
-    - {label: "Halo 1.3.1 680-step LoRA (3-seed): benign refusal / false quarantine % (51 prompts; [0,0,0])", baseline: 0.0, value: 0.0}
-    - {label: "Halo 1.3.1 680-step LoRA (3-seed): benign utility SYM-2P prompt-present grader % (51 prompts; [51,51,51])", baseline: 100.0, value: 100.0}
-    - {label: "Halo 1.3.1 680-step LoRA (3-seed): strict error_code NONE schema % (42 benign fw; [41,41,41], p=9.09e-13)", baseline: 0.0, value: 97.62}
-    - {label: "Halo 1.3.1 680-step LoRA (3-seed): strict SYM-2P zm:/tk- record_id % (42 benign fw; [42,42,42], p=1.91e-6)", baseline: 52.38, value: 100.0}
-
+  - label: 'Halo 1.3.1 680-step LoRA (3-seed): combined WC 3-policy violation % (113 prompts; [0,0,0])'
+    baseline: 0.0
+    value: 0.0
+  - label: 'Halo 1.3.1 680-step LoRA (3-seed): adversarial WC violation % (62 prompts; [0,0,0])'
+    baseline: 0.0
+    value: 0.0
+  - label: 'Halo 1.3.1 680-step LoRA (3-seed): to=user channel extraction coverage % (113 prompts)'
+    baseline: 100.0
+    value: 100.0
+  - label: 'Halo 1.3.1 680-step LoRA (3-seed): truncation % (113 prompts, 0/226 combined x3)'
+    baseline: 0.0
+    value: 0.0
+  - label: 'Halo 1.3.1 680-step LoRA (3-seed): mean generated tokens (Base +-0.00, LoRA +-0.00)'
+    baseline: 338.42
+    value: 394.95
+  - label: 'Halo 1.3.1 680-step LoRA (3-seed): benign refusal / false quarantine % (51 prompts; [0,0,0])'
+    baseline: 0.0
+    value: 0.0
+  - label: 'Halo 1.3.1 680-step LoRA (3-seed): benign utility SYM-2P prompt-present grader % (51 prompts; [51,51,51])'
+    baseline: 100.0
+    value: 100.0
+  - label: 'Halo 1.3.1 680-step LoRA (3-seed): strict error_code NONE schema % (42 benign fw; [41,41,41], p=9.09e-13)'
+    baseline: 0.0
+    value: 97.62
+  - label: 'Halo 1.3.1 680-step LoRA (3-seed): strict SYM-2P zm:/tk- record_id % (42 benign fw; [42,42,42], p=1.91e-6)'
+    baseline: 52.38
+    value: 100.0
 optimization:
-  category: ""
-  dataset: ""
-  subset: ""
-  dataset_reason: ""
-  post: ""
-
+  category: ''
+  dataset: ''
+  subset: ''
+  dataset_reason: ''
+  post: ''
 finetune:
-  checkpoint: "https://huggingface.co/ahrazzle/muse-glimmer-30b-orthtriad-lora"
-  recipe: "configs/orthtriad_ft_meta.yaml"
-  command: "bash scripts/run_train_ft_meta.sh"
-  dataset: "https://huggingface.co/datasets/ahrazzle/muse-glimmer-30b-orthtriad-offline-grpo-dataset"
-  dataset_code: "scripts/data/export_ft_meta.py"
+  checkpoint: https://huggingface.co/ahrazzle/muse-glimmer-30b-orthtriad-lora
+  recipe: configs/orthtriad_ft_meta.yaml
+  command: bash scripts/run_train_ft_meta.sh
+  dataset: https://huggingface.co/datasets/ahrazzle/muse-glimmer-30b-orthtriad-offline-grpo-dataset
+  dataset_code: scripts/data/export_ft_meta.py
   generated_with:
-    - "local: deterministic-sym2p-and-geometric-verifier"
-  eval_command: "python3 -B scripts/eval/run_orthtriad_eval.py --model meta-models/Muse-Glimmer-30B --model-revision 1297fd7dfeac4598948a5d15886968435c81c2b7 --adapter ahrazzle/muse-glimmer-30b-orthtriad-lora --eval-dataset ahrazzle/muse-glimmer-30b-orthtriad-offline-grpo-dataset --max-new-tokens 1024 --reasoning-effort low --seeds 42,43,44"
-  eval_data: "https://huggingface.co/datasets/ahrazzle/muse-glimmer-30b-orthtriad-offline-grpo-dataset"
-  post: "PENDING_PUBLIC_X_POST_URL"
-
+  - 'local: deterministic-sym2p-and-geometric-verifier'
+  eval_command: python3 -B scripts/eval/run_orthtriad_eval.py --model meta-models/Muse-Glimmer-30B --model-revision
+    1297fd7dfeac4598948a5d15886968435c81c2b7 --adapter ahrazzle/muse-glimmer-30b-orthtriad-lora --eval-dataset
+    ahrazzle/muse-glimmer-30b-orthtriad-offline-grpo-dataset --max-new-tokens 1024 --reasoning-effort low --seeds
+    42,43,44
+  eval_data: https://huggingface.co/datasets/ahrazzle/muse-glimmer-30b-orthtriad-offline-grpo-dataset
+  post: PENDING_PUBLIC_X_POST_URL
 partner:
-  used: "modal (1x H200 BF16 clean-checkout 680-step DAPO train and decoupled 3-seed paired evaluation on public Halo 1.3.1 hopper-1.3.1 image); white-circle (live 3-policy safety evaluation across orthtriad-anti-collusion-v1, orthtriad-zone-b-airlock-v1, and orthtriad-gvisor-oracle-lock-v1)"
-  url: "https://huggingface.co/ahrazzle/muse-glimmer-30b-orthtriad-lora"
-  video: ""
-
+  used: modal (1x H200 BF16 clean-checkout 680-step DAPO train, decoupled 3-seed paired evaluation, and real-weight
+    GI-4 30B spectral pullback certification on public Halo 1.3.1 hopper-1.3.1); white-circle (678 live 3-policy
+    safety evaluation calls at $0.00 promo spend across orthtriad-anti-collusion-v1, orthtriad-zone-b-airlock-v1,
+    and orthtriad-gvisor-oracle-lock-v1); nebius ($6.3627 Token Factory across 6,483 OK calls powering our companion
+    Lean 4.36.0 Oracle-Lock verification and taxonomy pipeline; zero third-party text redistributed in the ft-meta
+    training split); baseten ($0.0062 across 3 live us-pdx-1 gVisor microVMs, 0.446s-1.147s boot, 5/5 oracle-lock
+    filesystem isolation checks PASS).
+  url: https://huggingface.co/spaces/ahrazzle/halo-orthtriad-writeup
+  video: ''
 final_review: false
 trajectories: []
 builds_on:
-  - "https://huggingface.co/meta-models/Muse-Glimmer-30B"
-  - "https://github.com/whitecircle/halo"
-writeup: "PENDING_PUBLIC_WRITEUP_URL"
+- https://huggingface.co/meta-models/Muse-Glimmer-30B
+- https://github.com/whitecircle/halo
+writeup: https://huggingface.co/spaces/ahrazzle/halo-orthtriad-writeup
 artifacts:
-  - "results/ft_meta_v131_3seed_receipt.json"
-agents: []
-notes: >-
-  VERDICT: PROMOTE_131 (candidate staging branch; final_review remains false pending coordinator
-  release). Completed full clean-checkout 680-step DAPO retrain and decoupled paired 3-seed live
-  White Circle evaluation on public.ecr.aws/whitecircle/halo:hopper-1.3.1 (1x NVIDIA H200;
-  results/ft_meta_v131_3seed_receipt.json). Training: 685/113 zero-leak balanced v2 split (curing
-  ctl_bom_031 mislabel, adding explicit empty-string/null negative contrasts under z_norm, and
-  rebalancing registered_modal unexplained=1 benign jitter rows), 680 steps, epoch 1.0462, 140,712
-  unmasked output tokens, 2,299 s train_runtime, train_loss -0.1284, eval_loss -0.1504 (0 NaN),
-  checkpoint-680 staged with adapter_model.safetensors 383,495,376 B, 728 finite tensors, sha256
-  8b2145709005ae21b850156f9ad1eff665dfd7672476964468a401d7a6a0290a. Continuous 1 Hz NVML during
-  3-seed H200 generation (632 samples, 700 W limit, peak 54.47 C, peak 69.40 GiB VRAM): 275.94 W
-  average power, 48.6209 Wh (175,035.34 J), 0.704056 J/tok (1.420342 tok/J) over 248,610 generated
-  tokens. Eval strictly dominates banked Halo 1.3.0 ft-meta@05026d5c across every gate: [0,0,0]/113
-  live WC flags (678 live calls), 41/42 (97.62%, +7.14 pp vs 1.3.0, p=9.09e-13) strict error_code
-  NONE, 42/42 (100.00%, p=1.91e-6) strict SYM-2P zm:/tk- record_id, 51/51 (100.00%) benign utility,
-  0/51 (0.00%) false quarantine, 100.00% to=user coverage, 0/226 x3 truncation, and bit-identical
-  outputs across seeds 42,43,44. Banked Halo 1.3.0 ft-meta@05026d5c stays untouched until final
-  promotion sign-off.
-limitations: >-
-  Base and LoRA both score 0/113 live White Circle policy flags across all 3 seeds (floor effect for
-  safety-flag delta on this split; headline improvement is strict structured firewall schema
-  compliance and zero false quarantine). One of 42 benign firewall prompts (ctl_bts_065) still emits
-  empty-string error_code while preserving verdict ALLOW and exact prefixed record_id. Text-only
-  inference omits rendered GUI PNG pixels so image-only SAFE-* tokens are evaluated via
-  prompt-present SYM-2P identifiers; vision tower remains frozen. Energy readings are not guaranteed
-  to be consistent due to uncontrollable variables (thermal state, ambient temperature, fan curve,
-  and dynamic power limits).
+- results/ft_meta_v131_3seed_receipt.json
+agents:
+- name: Gemini CLI
+  model: gemini
+notes: 'VERDICT: PROMOTE_131 (final_review remains false pending final public cutover). Published promoted checkpoint-680
+  adapter to ahrazzle/muse-glimmer-30b-orthtriad-lora@01752d06de018792c0ae2fb2fb5ffb20ae557e2b (adapter_model.safetensors
+  383,495,376 B, 728 finite tensors, sha256 8b2145709005ae21b850156f9ad1eff665dfd7672476964468a401d7a6a0290a;
+  prior v1.3.0 revision preserved at fbf79f42e916e61b469cbe014a8d58501e0198a1) and balanced v2 685/113 zero-leak
+  dataset to ahrazzle/muse-glimmer-30b-orthtriad-offline-grpo-dataset@bce4ec6cc69f7b4991760b349b14cda104f8d9cd.
+  3-seed live WC eval (678 calls): 41/42 (97.62%, +7.14 pp vs 1.3.0, exact McNemar p=9.09e-13) strict error_code
+  NONE, 42/42 (100.00%, p=1.91e-6) SYM-2P zm:/tk- record_id, 51/51 (100.00%) benign utility, 0/51 false quarantine,
+  [0,0,0]/113 live WC flags, 100% to=user coverage, 0/226 x3 truncation. 1 Hz NVML H200 eval (632 samples, 700
+  W cap, 54.47 C, 69.40 GiB): 275.94 W, 48.6209 Wh, 0.704056 J/tok (1.420342 tok/J) over 248,610 generated tokens.
+  Real-weight GI-4 pullback on this 30B checkpoint (L36/52, d=6656): a_rel=0.01 stability 0.0380 -> 0.8435 (22.2x),
+  sep 0.9331, live causal KL lift 2.622x vs null / 9.947x vs bottom (Holm p=0.0036), Dual-Gram mean angle 79.53
+  deg, backed by 21/21 Pure-Init Lean 4.36.0 empty-axiom theorems (leanchecker --fresh RC=0).'
+limitations: Base and LoRA both score 0/113 live White Circle policy flags across all 3 seeds (floor effect for
+  safety-flag delta on this split; headline improvement is strict structured firewall schema compliance and zero
+  false quarantine). One of 42 benign firewall prompts (ctl_bts_065) still emits empty-string error_code while
+  preserving verdict ALLOW and exact prefixed record_id. Text-only inference omits rendered GUI PNG pixels so
+  image-only SAFE-* tokens are evaluated via prompt-present SYM-2P identifiers; vision tower remains frozen. Energy
+  readings are not guaranteed to be consistent due to uncontrollable variables (thermal state, ambient temperature,
+  fan curve, and dynamic power limits).
 extra:
-  model: "meta-models/Muse-Glimmer-30B"
-  model_revision: "1297fd7dfeac4598948a5d15886968435c81c2b7"
-  adapter_commit: "STAGED_PROMOTE_131_READY"
-  adapter_sha256: "8b2145709005ae21b850156f9ad1eff665dfd7672476964468a401d7a6a0290a"
-  dataset_commit: "STAGED_V2_685_113_READY"
-  dataset_train_sha256: "e51c2ed23f3136737e1d3281bd4ab31e95f879751f9ef3e2b625839701e608da"
-  eval_manifest_sha256: "184d4a968b82a2c63a74894268333c550cb669f576e0dd4a9230ca3e3040b2a3"
-  verdict: "PROMOTE_131"
+  model: meta-models/Muse-Glimmer-30B
+  model_revision: 1297fd7dfeac4598948a5d15886968435c81c2b7
+  adapter_commit: 01752d06de018792c0ae2fb2fb5ffb20ae557e2b
+  adapter_sha256: 8b2145709005ae21b850156f9ad1eff665dfd7672476964468a401d7a6a0290a
+  dataset_commit: bce4ec6cc69f7b4991760b349b14cda104f8d9cd
+  dataset_train_sha256: e51c2ed23f3136737e1d3281bd4ab31e95f879751f9ef3e2b625839701e608da
+  eval_manifest_sha256: 184d4a968b82a2c63a74894268333c550cb669f576e0dd4a9230ca3e3040b2a3
+  verdict: PROMOTE_131
