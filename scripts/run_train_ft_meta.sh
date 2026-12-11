@@ -9,7 +9,7 @@ cd "${REPO_ROOT}"
 if [[ -n "${LOCAL_DATASET_DIR:-}" ]]; then
   PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/data/export_ft_meta.py --local-dataset-dir "${LOCAL_DATASET_DIR}" --force
 else
-  PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/data/export_ft_meta.py
+  PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/data/export_ft_meta.py --force
 fi
 
 NORM_ARGS=()

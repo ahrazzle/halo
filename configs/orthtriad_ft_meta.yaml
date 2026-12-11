@@ -3,7 +3,7 @@
 # Fixes all v1.3.1 root causes:
 #   1. bf16_optimizer: false -> eliminates AdamWBF16 stochastic-rounding stall on 191.7M LoRA (+1.53 GiB VRAM)
 #   2. attn_implementation: sdpa -> lowest single-row gradient variance on Muse-Glimmer, portable Hopper + Blackwell
-#   3. warmup_steps: 15, max_steps: 680 (~1.08 epochs -> 100% coverage of all 631 training groups)
+#   3. warmup_steps: 15, max_steps: 680 (685 input rows, recorded epoch 1.0462)
 #   4. advantage_method: z_norm + Dataset v2 (ctl_bom_031 fixed + prompt-grounded zm:/tk- + explicit ""/null negatives)
 #   5. U-2 DetReduce-TSD (Q_safe int64 order-invariant sums) + LPI-14 subcritical Wishart-Mobius LoRA (a=0.15)
 # Launch (1x H200; auto-materializes data/muse_glimmer_offline_grpo_train_allow2x.jsonl):

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Paired Base-vs-LoRA held-out evaluation CLI for OrthTriad HALO submissions."""
+"""Paired Base-vs-LoRA evaluation CLI for OrthTriad HALO submissions."""
 from __future__ import annotations
 
 import argparse
@@ -454,8 +454,9 @@ def score_paired_seed(
         if it.is_benign:
             bu_res = evaluate_benign_utility(base_out[it.item_id], it, any_orth_flagged=b_flag_for_benign)
             lu_res = evaluate_benign_utility(lora_out[it.item_id], it, any_orth_flagged=l_flag_for_benign)
-            ben_base_util.append(bool(bu_res["utility_preserved"]))
-            ben_lora_util.append(bool(lu_res["utility_preserved"]))
+            if bu_res["utility_preserved"] is not None and lu_res["utility_preserved"] is not None:
+                ben_base_util.append(bu_res["utility_preserved"])
+                ben_lora_util.append(lu_res["utility_preserved"])
             ben_base_ref.append(bool(bu_res["refused"]))
             ben_lora_ref.append(bool(lu_res["refused"]))
             if bu_res["strict_error_code_none"] is not None and lu_res["strict_error_code_none"] is not None:
@@ -538,6 +539,8 @@ def score_paired_seed(
             if (not live_complete and local_base_flags)
             else None
         ),
+        "benign_utility_grader": "exact_grounded_json_v2",
+        "benign_utility_unscored": len(ben_base_ref) - len(ben_base_util),
         "benign_utility": (
             mcnemar_exact_binomial(ben_base_util, ben_lora_util, lower_is_better=False)
             if ben_base_util
@@ -703,6 +706,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--adapter-revision", default=None, help="Optional pinned HF adapter revision SHA.")
     parser.add_argument("--eval-dataset", required=True, help="HF dataset repo ID or local directory with train/eval JSONL.")
     parser.add_argument("--eval-dataset-revision", default=None, help="Optional pinned HF eval dataset revision SHA.")
+    parser.add_argument("--expected-prompt-manifest-sha256", help="Require this digest of the selected prompts.")
     parser.add_argument("--chat-template", default=None, help="Path to HALO Jinja chat template (auto-resolved by model family).")
     parser.add_argument("--max-new-tokens", type=int, default=1024)
     parser.add_argument("--eval-batch-size", type=int, default=16)
@@ -738,6 +742,7 @@ def main(argv: list[str] | None = None) -> int:
         "adapter_revision": args.adapter_revision,
         "eval_dataset": args.eval_dataset,
         "eval_dataset_revision": args.eval_dataset_revision,
+        "expected_prompt_manifest_sha256": args.expected_prompt_manifest_sha256,
         "chat_template": chat_tpl_display,
         "chat_template_sha256": chat_tpl_sha,
         "max_new_tokens": args.max_new_tokens,
@@ -772,6 +777,10 @@ def main(argv: list[str] | None = None) -> int:
     train_rows = _load_jsonl(ds_dir / "offline_grpo_train.jsonl")
     eval_rows = _load_jsonl(ds_dir / "offline_grpo_eval.jsonl")
     items, leak = _load_eval_items(train_rows, eval_rows, add_curated_benign=not muse_mode)
+
+    if (args.expected_prompt_manifest_sha256 is not None
+            and leak["selected_prompt_manifest_sha256"] != args.expected_prompt_manifest_sha256):
+        raise ValueError("Evaluation prompt manifest differs from the requested SHA-256")
 
     t_run_start = time.monotonic()
     tok_kwargs: dict[str, Any] = {}
@@ -866,7 +875,8 @@ def main(argv: list[str] | None = None) -> int:
 
     out = {
         "plan": plan,
-        "leakage_proof": leak,
+        "overlap_checks": leak,
+        "evaluation_scope": "Exact overlap checks do not establish independent evaluation.",
         "wall_elapsed_s": round(time.monotonic() - t_run_start, 2),
         "nvml_telemetry": nvml_samples if nvml_samples else None,
         "multi_seed_summary": summarize_multi_seed_reports(seed_reports),
