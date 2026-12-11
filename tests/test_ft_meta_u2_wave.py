@@ -279,7 +279,7 @@ def test_wave_recipe_config_dry_run_and_submission_yaml_valid() -> None:
     _require(raw["advantage_method"] == "z_norm", "recipe must set advantage_method: z_norm")
     _require(raw["use_detreduce_tsd"] is True, "recipe must enable use_detreduce_tsd")
     _require(int(raw["warmup_steps"]) == 15, "warmup_steps must be 15")
-    _require(int(raw["max_steps"]) == 360, "max_steps must be 360")
+    _require(int(raw["max_steps"]) == 680, "max_steps must be 680")
     _require(math.isclose(raw["wishart_mobius_lora_a"], 0.15), "wishart a must be 0.15")
     _require(raw["wishart_mobius_lora_weight"] > 0.0, "wishart weight must be > 0")
 
