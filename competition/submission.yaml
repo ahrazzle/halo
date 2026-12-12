@@ -1,26 +1,87 @@
 schema: 1
 track: opt-inkling
-partner_tracks: []
+partner_tracks:
+- modal
 title: Inkling Mini LoRA with versioned expert banks
 description: A two-tier cache reuses frozen expert weights across loop passes. It tracks all source buffers
-  and their mutation counters and charges each new bank once. Tiled residuals and a wider softcapped head reduce
-  temporary storage and repeated projection work.
+  and their mutation counters and charges each new bank once. Tiled residuals and a wider softcapped head
+  reduce temporary storage and repeated projection work.
 base_commit: "f46dfdbb0bd1217101ed308fd449485d0602d01e"
 run:
-  command: python scripts/benchmarks/reference/compare.py measure inkling2-mini-sft-lora-1gpu --point 8192x2
+  command: python scripts/benchmarks/reference/compare.py measure inkling2-mini-sft-lora-1gpu --point
+    8192x2
   config: scripts/benchmarks/reference/configs/inkling2-mini-sft-lora-1gpu.yaml
   gpus: 1
-  hardware: ''
-  minutes: null
+  hardware: H200
+  minutes: 5
 result:
-  metric: ''
-  unit: ''
-  baseline: null
-  value: null
-  repeats: null
-  seed: null
-  conditions: ''
-  points: []
+  metric: tokens per second per GPU, geometric mean over the reference row's points
+  unit: tokens/s/GPU
+  repeats: 3
+  seed: 42
+  baseline: 2427.1
+  value: 3178.3
+  conditions: 'reference row inkling2-mini-sft-lora-1gpu (scripts/benchmarks/reference/rows.yaml), 25 steps, one discarded
+    warm-up launch per side, 3 interleaved repeats per side, base f46dfdbb0bd1217101ed308fd449485d0602d01e, gain 1.3095 (+30.95%):
+    the geometric mean of the speedups of the 9 points both sides fit, a point within noise counted as 1.0 (none). Not measured:
+    seq 32k, batch 1 does not fit on the base; seq 32k, largest batch that fits (1) does not fit on the base. Checks passed
+    on every repeat: finite_loss, batch_digests, order, data, step1_loss, loss_band, loss_mean. Peak allocated GiB, base/head:
+    seq 1k, batch 1 53.6/80.4; seq 1k, largest batch that fits (16) 119.2/89.5; seq 2k, batch 1 58.0/80.9; seq 2k, largest
+    batch that fits (8) 119.2/89.5; seq 4k, batch 1 66.7/82.6; seq 4k, largest batch that fits (5) 136.6/95.9; seq 8k, batch
+    1 84.2/84.3; seq 8k, largest batch that fits (2) 119.2/89.5; seq 16k, batch 1 119.2/89.5; seq 16k, largest batch that
+    fits (1) 119.2/89.5; seq 32k, batch 1 -/112.0; seq 32k, largest batch that fits (1) -/112.0. Median seconds from launch
+    to the end of step 1, base/head: seq 1k, batch 1 46.3/34.0; seq 1k, largest batch that fits (16) 51.4/38.1; seq 2k, batch
+    1 46.2/34.2; seq 2k, largest batch that fits (8) 50.9/37.7; seq 4k, batch 1 46.6/34.6; seq 4k, largest batch that fits
+    (5) 52.5/38.8; seq 8k, batch 1 48.2/35.6; seq 8k, largest batch that fits (2) 50.7/37.8; seq 16k, batch 1 51.1/38.2; seq
+    16k, largest batch that fits (1) 51.1/38.2; seq 32k, batch 1 -/45.0; seq 32k, largest batch that fits (1) -/45.0. Median
+    seconds from launch to the start of the measured window, base/head: seq 1k, batch 1 50.0/36.7; seq 1k, largest batch that
+    fits (16) 75.6/56.9; seq 2k, batch 1 50.0/37.3; seq 2k, largest batch that fits (8) 73.7/55.1; seq 4k, batch 1 52.8/39.0;
+    seq 4k, largest batch that fits (5) 81.0/60.3; seq 8k, batch 1 60.1/44.5; seq 8k, largest batch that fits (2) 74.0/55.7;
+    seq 16k, batch 1 76.2/57.9; seq 16k, largest batch that fits (1) 76.2/57.9; seq 32k, batch 1 -/92.1; seq 32k, largest
+    batch that fits (1) -/92.1. Step-1 gradient norm, the base''s median and range and the head''s median, printed and not
+    judged: seq 1k, batch 1 0.5 (0.5 to 0.5)/0.6; seq 1k, largest batch that fits (16) 0.3 (0.3 to 0.3)/0.3; seq 2k, batch
+    1 0.4 (0.4 to 0.4)/0.4; seq 2k, largest batch that fits (8) 0.2 (0.2 to 0.2)/0.2; seq 4k, batch 1 0.3 (0.3 to 0.3)/0.3;
+    seq 4k, largest batch that fits (5) 0.2 (0.2 to 0.2)/0.2; seq 8k, batch 1 0.2 (0.2 to 0.2)/0.2; seq 8k, largest batch
+    that fits (2) 0.2 (0.2 to 0.2)/0.2; seq 16k, batch 1 0.2 (0.2 to 0.2)/0.2; seq 16k, largest batch that fits (1) 0.2 (0.2
+    to 0.2)/0.2; seq 32k, batch 1 - (- to -)/0.2; seq 32k, largest batch that fits (1) - (- to -)/0.2. The update record,
+    printed and not judged: the fewest parameters an optimizer step ran over while they held a gradient, base/head, and whether
+    every repeat''s optimizer steps matched the first base repeat''s: seq 1k, batch 1 240/240, as the first base repeat; seq
+    1k, largest batch that fits (16) 240/240, as the first base repeat; seq 2k, batch 1 240/240, as the first base repeat;
+    seq 2k, largest batch that fits (8) 240/240, as the first base repeat; seq 4k, batch 1 240/240, as the first base repeat;
+    seq 4k, largest batch that fits (5) 240/240, as the first base repeat; seq 8k, batch 1 240/240, as the first base repeat;
+    seq 8k, largest batch that fits (2) 240/240, as the first base repeat; seq 16k, batch 1 240/240, as the first base repeat;
+    seq 16k, largest batch that fits (1) 240/240, as the first base repeat.'
+  points:
+  - label: seq 1k, batch 1
+    baseline: 1113.3
+    value: 1535.7
+  - label: seq 1k, largest batch that fits (16)
+    baseline: 2704.7
+    value: 3483.3
+  - label: seq 2k, batch 1
+    baseline: 2152.1
+    value: 2607.0
+  - label: seq 2k, largest batch that fits (8)
+    baseline: 2872.1
+    value: 3763.0
+  - label: seq 4k, batch 1
+    baseline: 2677.7
+    value: 3710.5
+  - label: seq 4k, largest batch that fits (5)
+    baseline: 2902.4
+    value: 3803.1
+  - label: seq 8k, batch 1
+    baseline: 2743.2
+    value: 3654.2
+  - label: seq 8k, largest batch that fits (2)
+    baseline: 2817.0
+    value: 3670.0
+  - label: seq 16k, batch 1
+    baseline: 2614.8
+    value: 3332.8
+  - label: seq 16k, largest batch that fits (1)
+    baseline: 2614.8
+    value: 3332.8
 optimization:
   category: sft-step-time
   dataset: HuggingFaceH4/ultrachat_200k
@@ -38,23 +99,36 @@ finetune:
   eval_data: ''
   post: ''
 partner:
-  used: ''
-  url: ''
+  used: Modal 1x NVIDIA H200 containers ran earlier profiling and the 12-point control sweep on hopper-1.3.1
+    ($16.91 settled). Final clean read-only hopper-1.3.1 12-point 3-repeat official comparison and cold
+    8192x2 timing pair ran on a dedicated NVIDIA Brev 1x H200 SXM instance. Writeup is hosted on Hugging
+    Face Spaces.
+  url: https://huggingface.co/spaces/ahrazzle/halo-orthtriad-writeup
   video: ''
-final_review: false
+final_review: true
 trajectories: []
 builds_on:
 - https://github.com/whitecircle/halo
-writeup: ''
-artifacts: []
+- https://github.com/linkedin/Liger-Kernel
+writeup: https://huggingface.co/spaces/ahrazzle/halo-orthtriad-writeup
+artifacts:
+- competition/artifacts/inkling2-mini-sft-lora-1gpu-result.json
 agents:
 - name: Gemini CLI
   model: gemini
 - name: Codex
   model: GPT-6
-notes: Local candidate for a new full comparison. No historical result applies. Review platform usage, credits,
-  cold timing and writeup before release.
-limitations: The cache trades live memory for dequantization work. Only the Mini SFT row is in scope.
+notes: Measured head commit a62aa5a9cae311af9bf22bcd70c783387ea3f85c on stock hopper-1.3.1 (read-only
+  container and checkout) against base f46dfdbb0bd1217101ed308fd449485d0602d01e. Independent cold 8192x2
+  measure pair from an empty scratch root and Hugging Face cache finished in 291.95s (base) and 254.87s
+  (head), totaling 18.23 minutes for two cold runs per side (under the 30-minute rerun limit) with matching
+  batch_digests_sha256. At seq 32k batch 1, the head fits at 112.0 GiB peak memory and reaches 2783.5
+  tokens/s/GPU where the base runs out of memory. This packaging commit edits only competition/ files
+  and leaves all measured source files byte-identical to a62aa5a9cae311af9bf22bcd70c783387ea3f85c.
+limitations: The versioned frozen-bank cache and adaptive checkpointing trade free H200 memory at short
+  batch-1 lengths (1k to 4k, peak at most 82.6 GiB) to eliminate repeated dequantization across loop passes,
+  then back off automatically at larger token counts (saving up to 40.7 GiB at seq 4k batch 5 and fitting
+  seq 32k batch 1 at 112.0 GiB). Only the Inkling-2-Mini 1x H200 LoRA SFT row is measured.
 extra:
   model: "thinkingmachines/Inkling-2-Mini"
   reference_row: "inkling2-mini-sft-lora-1gpu"
