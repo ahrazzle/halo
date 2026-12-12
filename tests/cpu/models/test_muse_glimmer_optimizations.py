@@ -63,5 +63,23 @@ def test_muse_adaptive_checkpoint_mask_bounds():
     assert mask_32k == [True] * 52
 
 
+def test_saved_layers_spend_only_idle_reserve():
+    gib = 1 << 30
+    for allocated in [56, 68, 70, 71, 95, 135]:
+        mask = select_muse_checkpoint_mask(
+            num_layers=52,
+            layer_bytes=2 * gib,
+            total_device_bytes=140 * gib,
+            allocated_bytes=allocated * gib,
+        )
+        saved = mask.count(False)
+        baseline = max(0, int((140 * 0.78 - allocated - 12) // 2))
+        assert baseline <= saved <= baseline + 3
+        if allocated >= 70:
+            assert saved == baseline
+        elif allocated == 56:
+            assert saved > baseline
+
+
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))

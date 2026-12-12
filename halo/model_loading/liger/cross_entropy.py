@@ -23,6 +23,10 @@ from halo.models.introspection.config_access import get_config_field
 from halo.models.introspection.unwrapping import base_transformers_model
 from halo.models.upstream.upstream_guard import resolve_cache_name, takes_legacy_cache_names
 
+# A wider row tile amortizes frozen vocabulary reads in both head matmuls.
+_FROZEN_LOGITS_BYTES = 512 << 20
+_FROZEN_HEAD_RESERVE = 8 << 30
+
 # Captured before any patch, so neither the CPU / unsupported-kwarg fallback nor the tracked loss property recurses.
 _TORCH_CROSS_ENTROPY = F.cross_entropy
 _UPSTREAM_LOSS_FUNCTION = PreTrainedModel.loss_function
@@ -269,6 +273,19 @@ class FusedHeadLossUnavailable(ValueError):
     """Liger's fused linear cross-entropy cannot reproduce a model's head path; the message says why."""
 
 
+def frozen_head_chunk_multiplier(tokens: int, width: int, vocab: int, row_bytes: int, budget: int) -> int:
+    """Largest useful Liger chunk multiplier under a logits budget, or its default if already tight."""
+    rows = budget // row_bytes
+    if rows < 1 or tokens < 2:
+        return 1
+    # Liger rounds ceil(tokens / ceil(vocab / (multiplier * width))) up to a power of two.
+    tile = 1 << (rows.bit_length() - 1)
+    chunks = (tokens + tile - 1) // tile
+    if chunks <= 1:
+        return (vocab + width - 1) // width
+    return max(1, (vocab - 1) // ((chunks - 1) * width))
+
+
 def fused_head_ce_sum(
     head: nn.Linear,
     transform: HeadTransform,
@@ -276,6 +293,7 @@ def fused_head_ce_sum(
     targets: torch.Tensor,
     *,
     frozen_head: bool = False,
+    widen_frozen_tiles: bool = False,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """The fp32 cross-entropy summed over the rows of ``hidden`` under ``transform.project(head, hidden)``, and each
     supervised row's argmax (``-1`` when ignored), through Liger's fused linear cross-entropy: a loop over row chunks,
@@ -288,6 +306,17 @@ def fused_head_ce_sum(
     fused_hidden = transform.scale_hidden(hidden)
     if transform.logit_scale is not None:
         fused_hidden = fused_hidden * transform.logit_scale
+    # Only a frozen bias-free head has no cross-chunk parameter-gradient reduction.
+    options = {}
+    if widen_frozen_tiles and frozen_head and bias is None and hidden.is_cuda:
+        available = torch.cuda.get_device_properties(hidden.device).total_memory - torch.cuda.memory_allocated(
+            hidden.device
+        )
+        budget = min(_FROZEN_LOGITS_BYTES, available - _FROZEN_HEAD_RESERVE)
+        vocab = weight.shape[0]
+        options["chunk_mem_const"] = frozen_head_chunk_multiplier(
+            *hidden.shape, vocab, vocab * hidden.element_size(), budget
+        )
     result = liger_fused_linear_cross_entropy(
         fused_hidden,
         weight,
@@ -298,6 +327,7 @@ def fused_head_ce_sum(
         softcap=transform.softcap,
         accum_dtype=torch.float32,
         return_predicted_tokens=True,
+        **options,
     )
     return result.loss, result.predicted_tokens
 

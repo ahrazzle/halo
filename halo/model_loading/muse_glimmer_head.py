@@ -27,7 +27,7 @@ _FUSED_HEAD_MARKER = "_halo_muse_glimmer_fused_head"
 _MIN_FUSED_HEAD_TOKENS = 1024
 _ADAPTIVE_GC_VRAM_FRACTION = 0.78
 _ADAPTIVE_GC_RESERVE_BYTES = 12 * (1 << 30)
-_ADAPTIVE_GC_MAX_TOKENS = 20480
+_ADAPTIVE_GC_MAX_TOKENS = 32768
 _LAYER_ACTIVATION_SAFETY = 1.45
 
 
@@ -58,7 +58,12 @@ def select_muse_checkpoint_mask(
     """Per-layer checkpoint mask (True = keep checkpointed) maximizing uncheckpointed layers within VRAM budget."""
     if num_layers <= 0 or layer_bytes <= 0:
         return [True] * num_layers
-    budget = int(total_device_bytes * budget_fraction) - int(allocated_bytes) - int(reserve_bytes)
+    # Trade at most half the fixed reserve for recompute savings when the
+    # live weights, optimizer state and activations occupy less than half the device.
+    slack = max(0, total_device_bytes // 2 - allocated_bytes)
+    budget = (
+        int(total_device_bytes * budget_fraction) - allocated_bytes - reserve_bytes + min(reserve_bytes // 2, slack)
+    )
     if budget <= 0:
         return [True] * num_layers
     uncheckpointed = min(num_layers, budget // layer_bytes)
@@ -137,7 +142,9 @@ def compute_muse_fused_head_ce(
     valid = targets != LABEL_IGNORE_INDEX
     valid_count = valid.sum().clamp(min=1)
     frozen_head = not bool(lm_head.weight.requires_grad)
-    ce_sum, preds = fused_head_ce_sum(lm_head, transform, shift_hidden, targets, frozen_head=frozen_head)
+    ce_sum, preds = fused_head_ce_sum(
+        lm_head, transform, shift_hidden, targets, frozen_head=frozen_head, widen_frozen_tiles=True
+    )
     if num_items_in_batch is not None:
         denom = num_items_in_batch.to(ce_sum.device) if torch.is_tensor(num_items_in_batch) else num_items_in_batch
         loss = ce_sum / denom
@@ -189,7 +196,11 @@ def _make_muse_fused_head_forward(upstream):
         **kwargs,
     ):
         shift_labels = kwargs.get("shift_labels")
-        if not _can_use_fused_head(self, labels, shift_labels, logits_to_keep):
+        if (
+            kwargs.get("use_token_scaling")
+            or kwargs.get("skip_logits") is False
+            or not _can_use_fused_head(self, labels, shift_labels, logits_to_keep)
+        ):
             return upstream(
                 self,
                 input_ids=input_ids,
