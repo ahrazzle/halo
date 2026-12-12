@@ -9,8 +9,13 @@ import torch
 
 from halo.kernels.fused_glu import GluCombine, resolve_softcapped_glu_mul, softcapped_silu_mul_eager
 from halo.kernels.inkling2_triton import fused_msg_gate_combine, tiled_attnres
+from halo.kernels.lowp.frozen_bank import FrozenExpertBank, bank_cache_key
 from halo.kernels.lowp.frozen_bank_cache import BankCacheKey, DynamicFrozenBankCache
-from halo.model_loading.inkling2_head import estimate_inkling2_pass_bytes, select_inkling2_checkpoint_mask
+from halo.model_loading.inkling2_head import (
+    _expected_tier1_footprint_bytes,
+    estimate_inkling2_pass_bytes,
+    select_inkling2_checkpoint_mask,
+)
 
 
 def test_softcapped_silu_combine_matches_eager_and_probes_cleanly():
@@ -153,6 +158,59 @@ def test_inkling2_adaptive_checkpoint_mask_scales_with_tokens():
         effective_allocated_bytes=105 * gib,
     )
     assert mask_tight == [True] * 24
+
+
+def test_bank_key_distinguishes_scales_replacements_and_inference_tensors():
+    data = torch.zeros(1, 2, 16, dtype=torch.uint8)
+    scales = torch.ones(1, 2, 2)
+    global_scale = torch.ones(1)
+    bank = FrozenExpertBank("nvfp4", data, scales, global_scale)
+    before = bank_cache_key(bank, torch.bfloat16)
+    assert before == bank_cache_key(FrozenExpertBank("nvfp4", data, scales, global_scale), torch.bfloat16)
+    for buf in (scales, global_scale, data):
+        buf.add_(1)
+        after = bank_cache_key(bank, torch.bfloat16)
+        assert before != after
+        before = after
+    alias = FrozenExpertBank("nvfp4", data, scales.detach(), global_scale)
+    assert bank_cache_key(alias, torch.bfloat16) != before
+    with torch.inference_mode():
+        unversioned = FrozenExpertBank("nvfp4", data, scales.clone(), global_scale)
+        assert bank_cache_key(unversioned, torch.bfloat16) is None
+
+
+def test_one_budget_sample_per_miss_does_not_double_charge_a_new_allocation():
+    cache = DynamicFrozenBankCache()
+    samples = []
+
+    def budget(_device):
+        samples.append(len(samples))
+        return 128 - 128 * len(allocated) + cache.stats.tier1_live_bytes
+
+    allocated = []
+
+    def dequant():
+        allocated.append(torch.ones(32))
+        return allocated[-1]
+
+    cache._dynamic_tier1_budget = budget
+    key = BankCacheKey(1, 2, 0, 0, (32,), "mxfp8", "torch.float32")
+    for _ in range(2):
+        cache.get_or_dequant(key, dequant, device=torch.device("cuda", 0))
+    assert len(allocated) == 1
+    assert cache.stats.tier1_hits == 1
+    assert len(samples) == 2
+
+
+def test_reserve_uses_real_ep_buffer_interface():
+    class Layer(torch.nn.Module):
+        has_frozen_banks = True
+
+        def frozen_bank_weight_count(self):
+            return 8192
+
+    model = torch.nn.Sequential(Layer(), Layer(), torch.nn.Linear(3, 3))
+    assert _expected_tier1_footprint_bytes(model) == 2 * 8192 * 2
 
 
 if __name__ == "__main__":

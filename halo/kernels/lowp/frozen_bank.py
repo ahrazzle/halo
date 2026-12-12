@@ -15,6 +15,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from torch.autograd import Function
+from torch.utils.weak import WeakIdRef
 
 from halo.kernels.grouped_mm import grouped_mm_grads
 from halo.kernels.lowp.dequant_triton import FUSED_DEQUANT_MIN_BLOCK, dequantize_bank_triton, supports_fused_dequant
@@ -167,10 +168,12 @@ def build_frozen_banks(
     return banks
 
 
-def _cached_transposed_bank(bank: FrozenExpertBank, out_dtype: torch.dtype, *, phase: str) -> torch.Tensor:
-    if not bank.data.is_cuda:
-        return bank.dequantize_linear().to(out_dtype).transpose(1, 2)
-    key = BankCacheKey(
+def bank_cache_key(bank: FrozenExpertBank, out_dtype: torch.dtype) -> BankCacheKey | None:
+    """Bind the cached dequantization to each live source and its mutation counter."""
+    buffers = [t for t in (bank.data, bank.scales, bank.global_scale) if t is not None]
+    if any(t.is_inference() for t in buffers):
+        return None
+    return BankCacheKey(
         data_ptr=bank.data.data_ptr(),
         scales_ptr=bank.scales.data_ptr(),
         global_ptr=0 if bank.global_scale is None else bank.global_scale.data_ptr(),
@@ -178,7 +181,14 @@ def _cached_transposed_bank(bank: FrozenExpertBank, out_dtype: torch.dtype, *, p
         shape=tuple(bank.data.shape),
         quant_format=str(bank.quant_format),
         out_dtype=str(out_dtype),
+        sources=tuple((WeakIdRef(t), t._version) for t in buffers),
     )
+
+
+def _cached_transposed_bank(bank: FrozenExpertBank, out_dtype: torch.dtype, *, phase: str) -> torch.Tensor:
+    key = bank_cache_key(bank, out_dtype) if bank.data.is_cuda else None
+    if key is None:
+        return bank.dequantize_linear().to(out_dtype).transpose(1, 2)
     return get_frozen_bank_cache().get_or_dequant(
         key,
         lambda: bank.dequantize_linear().to(out_dtype).transpose(1, 2),

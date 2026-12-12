@@ -87,17 +87,10 @@ def _layer_pass_counts(config, num_layers: int) -> list[int]:
 
 def _expected_tier1_footprint_bytes(model: nn.Module) -> int:
     """Estimated steady-state BF16 size of frozen quantized expert banks so step 1 reserves Tier-1 headroom."""
-    total = 0
-    for module in model.modules():
-        for attr in ("gate_up_bank", "down_bank"):
-            bank = getattr(module, attr, None)
-            if bank is None:
-                continue
-            num_experts = getattr(bank, "num_experts", 0)
-            out_f = getattr(bank, "out_features", 0)
-            in_f = getattr(bank, "in_features", 0)
-            total += int(num_experts) * int(out_f) * int(in_f) * 2
-    return total
+    # EPFrozenBankMixin stores the packed tensors as buffers, rebuilding bank objects on demand.
+    return 2 * sum(
+        module.frozen_bank_weight_count() for module in model.modules() if getattr(module, "has_frozen_banks", False)
+    )
 
 
 @contextmanager
@@ -181,7 +174,9 @@ def compute_fused_softcap_ce(
     valid = targets != LABEL_IGNORE_INDEX
     valid_count = valid.sum().clamp(min=1)
     frozen_head = not bool(lm_head.weight.requires_grad)
-    ce_sum, preds = fused_head_ce_sum(lm_head, transform, shift_hidden, targets, frozen_head=frozen_head)
+    ce_sum, preds = fused_head_ce_sum(
+        lm_head, transform, shift_hidden, targets, frozen_head=frozen_head, widen_frozen_tiles=True
+    )
     if num_items_in_batch is not None:
         denom = num_items_in_batch.to(ce_sum.device) if torch.is_tensor(num_items_in_batch) else num_items_in_batch
         loss = ce_sum / denom
@@ -231,7 +226,11 @@ def _make_fused_head_forward(upstream):
         **kwargs,
     ):
         shift_labels = kwargs.get("shift_labels")
-        if not _can_use_fused_head(self, labels, shift_labels, logits_to_keep, kwargs):
+        if (
+            kwargs.get("use_token_scaling")
+            or kwargs.get("skip_logits") is False
+            or not _can_use_fused_head(self, labels, shift_labels, logits_to_keep, kwargs)
+        ):
             return upstream(
                 self,
                 input_ids=input_ids,

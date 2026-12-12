@@ -7,6 +7,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 import torch
+from torch.utils.weak import WeakIdRef
 
 _VALID_PHASES = frozenset({"fwd", "recompute", "bwd"})
 # Device memory fraction reserved for all live allocations including Tier-1 cached BF16 banks.
@@ -26,6 +27,7 @@ class BankCacheKey:
     shape: tuple[int, ...]
     quant_format: str
     out_dtype: str
+    sources: tuple[tuple[WeakIdRef, int], ...] = ()
 
 
 @dataclass
@@ -193,11 +195,9 @@ class DynamicFrozenBankCache:
         idx = device.index if device.type == "cuda" and device.index is not None else 0
         cached_budget = self._cached_budget.get(idx, -1) if device.type == "cuda" else 0
         need_budget_check = (
-            entry is None
-            or cached_budget < 0
-            or self.stats.tier1_live_bytes > cached_budget
-            or (self._tick & 31) == 0
+            entry is None or cached_budget < 0 or self.stats.tier1_live_bytes > cached_budget or (self._tick & 31) == 0
         )
+        budget = cached_budget
         if need_budget_check:
             budget = self._dynamic_tier1_budget(device)
             if self.stats.tier1_live_bytes > budget:
@@ -219,7 +219,8 @@ class DynamicFrozenBankCache:
         self.stats.misses += 1
         value = dequant_fn()
         nbytes = _tensor_nbytes(value)
-        budget = self._dynamic_tier1_budget(value.device)
+        # The miss already sampled before allocation. Sampling now charges this bank both
+        # as a live non-cache allocation and as a candidate, evicting an extra bank.
         if not self._try_admit_tier1(key, value, nbytes, mult, budget) and phase == "recompute":
             self._push_tier0(key, value, nbytes)
         return value
