@@ -1,25 +1,43 @@
 schema: 1
 track: opt-hf
-partner_tracks: []
+partner_tracks:
+- modal
 title: Packed Qwen3 offline GRPO with fewer projection copies
-description: Variable-length scoring preserves the completion targets and grouping. The projection avoids a
-  redundant full vocabulary slice. The optimizer batches Hopper updates and preserves gradient clipping precision.
+description: Variable-length scoring preserves the completion targets and grouping. The projection avoids
+  a redundant full vocabulary slice. The optimizer batches Hopper updates and preserves gradient clipping
+  precision.
 base_commit: "f46dfdbb0bd1217101ed308fd449485d0602d01e"
 run:
   command: python scripts/benchmarks/reference/compare.py measure qwen3-4b-offline-grpo-1gpu --point 6144x8
   config: scripts/benchmarks/reference/configs/qwen3-4b-offline-grpo-1gpu.yaml
   gpus: 1
-  hardware: ''
-  minutes: null
+  hardware: H200
+  minutes: 2
 result:
-  metric: ''
-  unit: ''
-  baseline: null
-  value: null
-  repeats: null
-  seed: null
-  conditions: ''
-  points: []
+  metric: samples per second per GPU, geometric mean over the reference row's points
+  unit: samples/s/GPU
+  repeats: 3
+  seed: 42
+  baseline: 7.18
+  value: 16.9
+  conditions: 'reference row qwen3-4b-offline-grpo-1gpu (scripts/benchmarks/reference/rows.yaml), 100 steps, one discarded
+    warm-up launch per side per point, 3 interleaved repeats per side, base f46dfdbb0bd1217101ed308fd449485d0602d01e, gain
+    2.3537 (+135.37%): the geometric mean of the speedups of the 2 points both sides fit, a point within noise counted as
+    1.0 (none). Not measured: none. Checks passed on every repeat: finite_loss, batch_digests, step1_loss, loss_mean. Peak
+    allocated GiB, base/head: seq 6k, batch 1 31.5/31.5; seq 6k, batch 8 31.6/50.0. Median seconds from launch to the end
+    of step 1, base/head: seq 6k, batch 1 40.9/40.7; seq 6k, batch 8 41.5/41.0. Median seconds from launch to the start of
+    the measured window, base/head: seq 6k, batch 1 41.9/41.3; seq 6k, batch 8 44.2/41.9. Step-1 gradient norm, the base''s
+    median and range and the head''s median, printed and not judged: seq 6k, batch 1 3.3 (3.3 to 3.3)/3.1; seq 6k, batch 8
+    1.4 (1.4 to 1.4)/1.4. The update record, printed and not judged: the fewest parameters an optimizer step ran over while
+    they held a gradient, base/head, and whether every repeat''s optimizer steps matched the first base repeat''s: seq 6k,
+    batch 1 398/398, as the first base repeat; seq 6k, batch 8 398/398, as the first base repeat.'
+  points:
+  - label: seq 6k, batch 1
+    baseline: 4.51
+    value: 7.94
+  - label: seq 6k, batch 8
+    baseline: 11.4
+    value: 36.0
 optimization:
   category: other
   dataset: openbmb/UltraFeedback
@@ -37,23 +55,34 @@ finetune:
   eval_data: ''
   post: ''
 partner:
-  used: ''
-  url: ''
+  used: Modal 1x NVIDIA H200 containers ran earlier development and profiling on hopper-1.3.1. Final clean
+    read-only hopper-1.3.1 3-repeat official comparison and cold 6144x8 timing pair ran on a dedicated
+    NVIDIA Brev 1x H200 SXM instance. Writeup is hosted on Hugging Face Spaces.
+  url: https://huggingface.co/spaces/ahrazzle/halo-orthtriad-writeup
   video: ''
-final_review: false
+final_review: true
 trajectories: []
 builds_on:
 - https://github.com/whitecircle/halo
-writeup: ''
-artifacts: []
+- https://github.com/linkedin/Liger-Kernel
+writeup: https://huggingface.co/spaces/ahrazzle/halo-orthtriad-writeup
+artifacts:
+- competition/artifacts/qwen3-4b-offline-grpo-1gpu-result.json
 agents:
 - name: Gemini CLI
   model: gemini
 - name: Codex
   model: GPT-6
-notes: Local candidate for a new full comparison. No historical result applies. Review platform usage, credits,
-  cold timing and writeup before release.
-limitations: This measures fixed offline rollouts. No online serving rate follows from this run.
+notes: Measured head commit 21fb0631d28661d05188eb11950a1d9ccd9533e0 on stock hopper-1.3.1 (read-only
+  container and checkout) against base f46dfdbb0bd1217101ed308fd449485d0602d01e. Independent cold 6144x8
+  measure pair from an empty scratch root and Hugging Face cache finished in 150.09s (base) and 101.46s
+  (head), totaling 8.39 minutes for two cold runs per side (under the 30-minute rerun limit) with matching
+  batch_digests_sha256. This packaging commit edits only competition/ files and leaves all measured source
+  files byte-identical to 21fb0631d28661d05188eb11950a1d9ccd9533e0.
+limitations: Measured on fixed offline rollouts (qwen3-4b-offline-grpo-1gpu, 1x H200); no online rollout
+  serving rate follows from this run. At seq 6k batch 8, adaptive checkpointing uses free H200 memory
+  (31.6 to 50.0 GiB) for higher throughput and restores checkpointing automatically when memory headroom
+  is tighter.
 extra:
   model: "Qwen/Qwen3-4B-Instruct-2507"
   reference_row: "qwen3-4b-offline-grpo-1gpu"
