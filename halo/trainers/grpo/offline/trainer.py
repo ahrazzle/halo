@@ -87,7 +87,6 @@ from halo.trainers.grpo.offline.offline_rules import (
 from halo.trainers.grpo.offline.pipeline_loss import OfflineGRPOPipelineMixin
 from halo.trainers.grpo.offline.reference import OfflineGRPOReferenceMixin
 from halo.trainers.grpo.offline_packed import (
-    MAX_DIRECT_LOGITS_BYTES,
     build_offline_packed_batch,
     maybe_install_offline_tree_attention,
     scatter_packed_logps,
@@ -348,7 +347,12 @@ class OfflineGRPOTrainer(
             and "every_n_layers" not in gc_kwargs
             and not gc_kwargs.get("offload", False)
         )
-        if self.parallelism_config.is_cp_mode or self._pp_runner is not None or getattr(self, "_is_vlm", False):
+        if (
+            self.parallelism_config.is_cp_mode
+            or self._pp_runner is not None
+            or getattr(self, "_is_vlm", False)
+            or not self.args.disable_dropout
+        ):
             return
         unwrapped = self.accelerator.unwrap_model(self.model)
         if not supports_offline_varlen_packing(unwrapped):
@@ -526,8 +530,11 @@ class OfflineGRPOTrainer(
 
     def _packed_offline_logps_impl(self, unwrapped_model, packed, completion_width: int) -> torch.Tensor:
         head = self._head_projector(unwrapped_model)
-        head_bytes = 0 if self._use_chunked_grpo_logprobs else min(
-            packed.completion_targets.numel() * head.width * 4, MAX_DIRECT_LOGITS_BYTES
+        # Reserve the actual logits footprint for the selected scorer, as the padded memory guard does.
+        head_bytes = (
+            0
+            if self._use_chunked_grpo_logprobs
+            else packed.completion_targets.numel() * head.width * self._full_logits_bytes_per_logit
         )
         bump_forward_generation()
         backbone = hidden_state_backbone(unwrapped_model)
@@ -544,7 +551,7 @@ class OfflineGRPOTrainer(
                 use_cache=False,
                 **packed.attn_kwargs,
             ).last_hidden_state
-        comp_hidden = hidden[0, packed.hidden_index]
+        comp_hidden = packed.predictors(hidden)
         flat_logps = score_packed_completion_logps(
             head,
             comp_hidden,

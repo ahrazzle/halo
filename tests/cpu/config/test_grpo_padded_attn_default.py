@@ -131,6 +131,8 @@ def test_hopper_with_fa3_leaves_the_kernel_to_the_loader(tmp_path):
         mock.patch.object(model_setup, "fetch_checkpoint_config", return_value=Qwen3Config()),
     ):
         assert _requested_attn("grpo/offline.py", "", tmp_path) is None
+        assert _requested_attn("grpo/offline.py", "disable_dropout: false", tmp_path) == "sdpa"
+        assert _requested_attn("grpo/online.py", "", tmp_path) == "sdpa"
 
 
 # Gemma 2 27B's attention: 128-wide heads, which FA4's general kernel runs, and a logit softcap.

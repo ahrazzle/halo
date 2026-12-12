@@ -182,7 +182,10 @@ def main():
 
     # Padded batches: the CP collator right-pads full rows, the non-CP layout left-pads prompts.
     requested_attn = default_padded_attn_implementation(
-        model_config, sinks_reset=args.reset_sinks, context_parallel=parallelism_config.is_cp_mode
+        model_config,
+        sinks_reset=args.reset_sinks,
+        context_parallel=parallelism_config.is_cp_mode,
+        offline_varlen=not is_vlm and not parallelism_config.is_pp_mode and offline_grpo_config.disable_dropout,
     )
     if is_vlm:
         _reject_image_batches_cut_per_row(

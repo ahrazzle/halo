@@ -137,9 +137,11 @@ def test_installing_the_clip_without_an_ep_config_raises():
 
 
 @pytest.mark.parametrize("dtype", (torch.float32, torch.bfloat16), ids=("fp32", "bf16"))
-def test_deferred_clip_hands_off_to_adamw_bf16_without_scaling_grads(dtype):
+@pytest.mark.parametrize("seed", (0, 1, 21))
+def test_deferred_clip_hands_off_to_adamw_bf16_without_scaling_grads(dtype, seed):
     """Single-GPU / replicated-DDP runs hand the clip coefficient to AdamWBF16 and match clip-then-step bit for bit."""
-    params = _params(dtype)
+    params = _params(dtype, seed)
+    reference = _params(dtype, seed)
     grads_before = [p.grad.clone() for p in params]
     optimizer = AdamWBF16(_named(params), lr=1e-2)
     fallback_calls = []
@@ -160,13 +162,19 @@ def test_deferred_clip_hands_off_to_adamw_bf16_without_scaling_grads(dtype):
 
     trainer = _SingleGPUTrainer()
     norm = trainer.accelerator.clip_grad_norm_(params, MAX_NORM)
+    expected_norm = nn.utils.clip_grad_norm_(reference, MAX_NORM)
 
     assert not fallback_calls
-    assert torch.equal(optimizer._grad_scale, clip_coefficient(MAX_NORM, norm).reshape(()))
+    torch.testing.assert_close(norm, expected_norm, rtol=0, atol=0)
+    assert torch.equal(optimizer._grad_scale, clip_coefficient(MAX_NORM, norm).float().reshape(()))
     for p, before in zip(params, grads_before, strict=True):
         assert torch.equal(p.grad, before)
     optimizer.step()
-    _assert_steps_match(optimizer, _clip_then_step(AdamWBF16, dtype))
+    baseline = AdamWBF16(_named(reference), lr=1e-2)
+    baseline.step()
+    _assert_steps_match(optimizer, baseline)
+    for actual, expected in zip(params, reference, strict=True):
+        assert torch.equal(optimizer.state[actual]["exp_avg_sq"], baseline.state[expected]["exp_avg_sq"])
 
 
 if __name__ == "__main__":

@@ -91,12 +91,14 @@ def default_padded_attn_implementation(
     context_parallel: bool = False,
     checkpoint_config=None,
     companion_configs: Sequence = (),
+    offline_varlen: bool = False,
 ) -> str | None:
     """Attention for a script that forwards right-padded batches, when the YAML pins none.
 
     On Blackwell ``None``, the loader's pick: FA4 where it applies (it outruns SDPA on these batches), else the
     resolver's FA2 where FA4 does not train the attention (head_dim-256 Gemma 2/3, multi-head latent attention).
-    ``sdpa`` on every other GPU, and on Blackwell where a loaded checkpoint rules that out: a remote-code class the
+    Offline varlen scoring can use an installed FA3 on Hopper. Otherwise ``sdpa`` on every other GPU, and on
+    Blackwell where a loaded checkpoint rules that out: a remote-code class the
     resolver cannot read (Bailing's refuses every flash label), or an attention FA4's varlen kernels are not validated
     with (:func:`fa4_varlen_refusal`, Gemma 2's softcap), since a padded batch unpads to them. Where that attention is
     the policy's own and an FA2 build imports, ``flash_attention_2`` replaces ``sdpa``.
@@ -109,12 +111,12 @@ def default_padded_attn_implementation(
     if context_parallel or not sinks_reset:
         return None
     preferred = preferred_flash_impl()
-    if preferred not in ("flash_attention_4", "flash_attention_3"):
+    if preferred != "flash_attention_4" and not (offline_varlen and preferred == "flash_attention_3"):
         return "sdpa"
     if preferred == "flash_attention_3":
         try:
             flash_kernel("flash_attention_3")
-        except Exception:
+        except ImportError:
             return "sdpa"
     if checkpoint_config is None:
         checkpoint_config = fetch_checkpoint_config(model_config, tag="padded_attn_default")

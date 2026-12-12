@@ -124,10 +124,14 @@ class OutputEmbedding:
         """COLLECTIVE where the head's tensors are DTensors (one gather each). ``width`` cuts the vocabulary below the
         head transform's own cut; ``None`` keeps it."""
         kept = [size for size in (self.transform.vocab_size, width) if size is not None]
-        rows = slice(min(kept)) if kept else slice(None)
+        limit = min(kept) if kept else None
 
         def gathered(tensor: torch.Tensor | None) -> torch.Tensor | None:
-            return None if tensor is None else materialize_dtensor(tensor)[rows]
+            if tensor is None:
+                return None
+            full = materialize_dtensor(tensor)
+            # Even a full [:] allocates and copies a vocabulary-sized gradient in SliceBackward.
+            return full if limit is None or limit >= full.size(0) else full[:limit]
 
         tuner = self.tuner
         if tuner is not None and tuner.disable_adapters and tuner.merged:

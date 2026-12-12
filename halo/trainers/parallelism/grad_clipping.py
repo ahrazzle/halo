@@ -145,20 +145,22 @@ class GradientClippingMixin:
                 or dist_type not in ("NO", "MULTI_GPU")
             ):
                 return base_clip(parameters, max_norm, norm_type)
-            params = trainable_clip_params(parameters)
-            if not params:
-                return torch.tensor(0.0, device=current_device())
-            if any(isinstance(p.grad, DTensor) for p in params if p.grad is not None):
-                return base_clip(params, max_norm, norm_type)
+            params = list(parameters)
             deferred = self._grad_scale_deferring_optimizer(params) if is_clipping_enabled(max_norm) else None
             if deferred is None:
                 return base_clip(params, max_norm, norm_type)
-            shards = local_grad_shards(params)
-            if not shards:
-                return torch.zeros((), device=current_device(), dtype=torch.float32)
-            norms = torch._foreach_norm(shards, dtype=torch.float32)
-            total_norm = torch.linalg.vector_norm(torch.stack(norms)).to(current_device())
-            deferred.defer_grad_scale(clip_coefficient(float(max_norm), total_norm))
+            grads = [p.grad for p in params if p.grad is not None]
+            if (
+                not grads
+                or len({id(p) for p in params}) != len(params)
+                or any(isinstance(g, DTensor) or g.dtype not in (torch.bfloat16, torch.float32) for g in grads)
+                or any(g.device != grads[0].device for g in grads)
+            ):
+                return base_clip(params, max_norm, norm_type)
+            # Accelerate delegates this layout to torch.nn.utils.clip_grad_norm_. Keep its norm dtype
+            # (including bf16) and NaN propagation. The distributed fp32 shard reduction changes the scale.
+            total_norm = nn.utils.get_total_norm(grads, norm_type)
+            deferred.defer_grad_scale((float(max_norm) / (total_norm + 1e-6)).clamp(max=1.0))
             return total_norm
 
         accelerator.clip_grad_norm_ = deferred_clip_grad_norm_

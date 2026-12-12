@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import OrderedDict
+from itertools import accumulate
 from typing import NamedTuple
 
 import numpy as np
@@ -22,18 +23,16 @@ from halo.models.attention.tree import (
 from halo.models.attention.tree_plan import TREE_ATTENTION_KEY, NodeTable, build_tree_attention_plan
 from halo.models.introspection.config_access import text_config
 from halo.models.introspection.unwrapping import base_transformers_model
+from halo.models.moe.family_specs import attention_reads_row_positions
 from halo.models.segment_markers import (
-    SegmentMarkers,
+    document_ids,
     find_unmarked_sequence_mixer,
     packing_isolation_is_measured,
-    segment_marker_kwargs,
     segment_markers_for,
 )
 
 # Minimum shared prompt length (tokens) to switch a micro-batch to depth-1 star-tree packing.
 MIN_TREE_PREFIX_TOKENS = 32
-# Maximum real-completion logits plane size (bf16 logits + bwd gradient = 4 B/logit) scored in a single linear pass.
-MAX_DIRECT_LOGITS_BYTES = 2 * (1 << 30)
 
 
 class PackedOfflineBatch(NamedTuple):
@@ -48,6 +47,12 @@ class PackedOfflineBatch(NamedTuple):
     row_order: list[int]
     used_tree: bool
 
+    def predictors(self, hidden: torch.Tensor) -> torch.Tensor:
+        """One completion uses contiguous hidden states. A shared tree can repeat the root predictor."""
+        if len(self.widths) == 1:
+            return hidden[0, -1 - self.widths[0] : -1]
+        return hidden[0, self.hidden_index]
+
 
 def supports_offline_varlen_packing(model) -> bool:
     """Whether ``model`` can safely run padding-free varlen offline GRPO batches on its active attention backend."""
@@ -58,7 +63,10 @@ def supports_offline_varlen_packing(model) -> bool:
     attn_impl = effective_attn_implementation(config)
     if not is_flash_attn_implementation(attn_impl):
         return False
-    if not packing_isolation_is_measured(config):
+    if not packing_isolation_is_measured(config) or attention_reads_row_positions(config):
+        return False
+    # A convolution or recurrence may not have its segment-aware kernels installed.
+    if segment_markers_for(config).seq_idx:
         return False
     if find_unmarked_sequence_mixer(config) is not None:
         return False
@@ -136,8 +144,6 @@ def build_offline_packed_batch(
 ) -> PackedOfflineBatch:
     """Pack an offline GRPO micro-batch padding-free, using a depth-1 prefix tree whenever prompts repeat."""
     device = prompt_input_ids.device
-    p_width = prompt_input_ids.size(1)
-    c_width = completion_input_ids.size(1)
     prompt_spans, widths = _extract_prompt_and_completion_spans(prompt_attention_mask, completion_attention_mask)
     grouped = _can_group_shared_prompts(prompt_input_ids, prompt_spans) if tree_full_form is not None else None
 
@@ -146,13 +152,11 @@ def build_offline_packed_batch(
         lengths_l: list[int] = []
         parents_l: list[int] = []
         pos_parts: list[torch.Tensor] = []
-        src_parts: list[torch.Tensor] = []
+        id_parts: list[torch.Tensor] = []
         hidden_parts: list[torch.Tensor] = []
         target_parts: list[torch.Tensor] = []
         row_order: list[int] = []
         ordered_widths: list[int] = []
-        joined_ids = torch.cat((prompt_input_ids, completion_input_ids), dim=1).reshape(-1)
-        row_stride = p_width + c_width
         cursor = 0
         for row_indices in grouped.values():
             first = row_indices[0]
@@ -162,7 +166,7 @@ def build_offline_packed_batch(
             starts_l.append(cursor)
             lengths_l.append(p_len)
             parents_l.append(-1)
-            src_parts.append(torch.arange(first * row_stride + p_start, first * row_stride + p_start + p_len))
+            id_parts.append(prompt_input_ids[first, p_start:])
             pos_parts.append(torch.arange(p_len))
             cursor = root_end
             for r_idx in row_indices:
@@ -171,10 +175,13 @@ def build_offline_packed_batch(
                 starts_l.append(c_start)
                 lengths_l.append(w)
                 parents_l.append(root_node)
-                src_parts.append(torch.arange(r_idx * row_stride + p_width, r_idx * row_stride + p_width + w))
+                tokens = completion_input_ids[r_idx, :w]
+                id_parts.append(tokens)
                 pos_parts.append(torch.arange(p_len, p_len + w))
-                hidden_parts.append(torch.tensor([root_end - 1, *range(c_start, c_start + w - 1)], dtype=torch.long))
-                target_parts.append(completion_input_ids[r_idx, :w])
+                predictors = torch.arange(c_start - 1, c_start + w - 1)
+                predictors[0] = root_end - 1
+                hidden_parts.append(predictors)
+                target_parts.append(tokens)
                 row_order.append(r_idx)
                 ordered_widths.append(w)
                 cursor += w
@@ -184,8 +191,7 @@ def build_offline_packed_batch(
             np.asarray(parents_l, dtype=np.int64),
         )
         plan = build_tree_attention_plan(table, full_form=tree_full_form, **resolve_tree_plan_options(model_config))
-        src_idx = torch.cat(src_parts).to(device, non_blocking=True)
-        packed_ids = joined_ids[src_idx].unsqueeze(0)
+        packed_ids = torch.cat(id_parts).unsqueeze(0)
         packed_pos = torch.cat(pos_parts).unsqueeze(0).to(device, non_blocking=True)
         hidden_index = torch.cat(hidden_parts).to(device, non_blocking=True)
         comp_targets = torch.cat(target_parts)
@@ -201,30 +207,40 @@ def build_offline_packed_batch(
         )
 
     # Flat padding-free varlen packing: always supply explicit cu_seq_lens (even for B=1) to skip per-layer syncs.
-    joined_ids = torch.cat((prompt_input_ids, completion_input_ids), dim=1).reshape(-1)
-    row_stride = p_width + c_width
     lengths = [plen + w for (_, plen), w in zip(prompt_spans, widths, strict=True)]
-    src_parts = [
-        torch.arange(i * row_stride + p_start, i * row_stride + p_width + w)
-        for i, ((p_start, _), w) in enumerate(zip(prompt_spans, widths, strict=True))
-    ]
-    positions = torch.cat([torch.arange(length) for length in lengths]).unsqueeze(0)
-    ends = np.cumsum(lengths).tolist()
-    hidden_index = torch.cat([torch.arange(end - 1 - w, end - 1) for end, w in zip(ends, widths, strict=True)])
-    markers = segment_markers_for(model_config)
-    varlen_markers = SegmentMarkers(seq_idx=markers.seq_idx, cu_seq_lens=True)
-    host_kwargs = segment_marker_kwargs(positions, varlen_markers)
-    moved = {
-        id(val): val.to(device, non_blocking=True) for val in host_kwargs.values() if isinstance(val, torch.Tensor)
+    # The prefix sums are already known from the masks. Searching position_ids for zeros would reconstruct
+    # them and copying the resulting q and k aliases separately would issue two identical transfers.
+    ends = list(accumulate(lengths))
+    cu = torch.tensor([0, *ends], dtype=torch.int32).to(device, non_blocking=True)
+    attn_kwargs = {
+        "cu_seq_lens_q": cu,
+        "cu_seq_lens_k": cu,
+        "max_length_q": max(lengths),
+        "max_length_k": max(lengths),
     }
-    attn_kwargs = {k: moved.get(id(v), v) for k, v in host_kwargs.items()}
-    packed_ids = joined_ids[torch.cat(src_parts).to(device, non_blocking=True)].unsqueeze(0)
-    comp_targets = torch.cat([completion_input_ids[i, :w] for i, w in enumerate(widths)])
+    if len(widths) == 1:
+        p_start, p_len = prompt_spans[0]
+        comp_targets = completion_input_ids[0, : widths[0]]
+        packed_ids = torch.cat((prompt_input_ids[0, p_start:], comp_targets)).unsqueeze(0)
+        positions = torch.arange(lengths[0], device=device).unsqueeze(0)
+        hidden_index = positions[0, p_len - 1 : -1]
+    else:
+        # Concatenate the live slices directly, avoiding the padded temporary and the source-index transfer.
+        completions = [completion_input_ids[i, :w] for i, w in enumerate(widths)]
+        prompts = [prompt_input_ids[i, start:] for i, (start, _) in enumerate(prompt_spans)]
+        packed_ids = torch.cat([part for pair in zip(prompts, completions, strict=True) for part in pair]).unsqueeze(0)
+        comp_targets = torch.cat(completions)
+        positions = torch.cat([torch.arange(length) for length in lengths]).unsqueeze(0).to(device, non_blocking=True)
+        hidden_index = torch.cat([torch.arange(end - 1 - w, end - 1) for end, w in zip(ends, widths, strict=True)]).to(
+            device, non_blocking=True
+        )
+    if segment_markers_for(model_config).seq_idx:
+        attn_kwargs["seq_idx"] = document_ids(positions).to(torch.int32)
     return PackedOfflineBatch(
         packed_ids,
-        positions.to(device, non_blocking=True),
+        positions,
         attn_kwargs,
-        hidden_index.to(device, non_blocking=True),
+        hidden_index,
         comp_targets,
         widths,
         list(range(len(widths))),
@@ -239,6 +255,8 @@ def scatter_packed_logps(
     completion_width: int,
 ) -> torch.Tensor:
     """Restore packed per-token log-probs into ``[B, completion_width]`` in exact original batch row order."""
+    if row_order == list(range(len(widths))) and all(w == completion_width for w in widths):
+        return flat_logps.reshape(len(widths), completion_width)
     parts = flat_logps.split(widths)
     ordered = [None] * len(widths)
     for part, orig_row in zip(parts, row_order, strict=True):
@@ -254,11 +272,11 @@ def score_packed_completion_logps(
     temperature: float,
     use_chunked: bool,
 ) -> torch.Tensor:
-    """Score real completion tokens via direct fused selective log-softmax when it fits, else chunked head sweep."""
+    """Keep the requested scorer and its precision independent of how many real tokens the batch holds."""
     head_inputs = head.head_inputs(comp_hidden)
-    logits_bytes = comp_hidden.size(0) * head.width * 4
-    if not use_chunked and logits_bytes <= MAX_DIRECT_LOGITS_BYTES:
+    if not use_chunked:
         logits = head.project(*head_inputs)
-        return selective_log_softmax(logits, comp_targets, temperature=temperature)
+        # As with the padded trainer, TRL's non-fused fallback loops over examples, never over tokens.
+        return selective_log_softmax(logits[None], comp_targets[None], temperature=temperature)[0]
     logps, _ = head.logprobs(head_inputs, comp_targets, temperature, compute_entropy=False)
     return logps
