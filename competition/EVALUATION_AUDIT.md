@@ -1,6 +1,6 @@
 # Development evaluation and receipt correction
 
-**PI_GATE_OR_RERUN_REQUIRED**. The 113 prompts informed development. The
+**Development evaluation scope**. The 113 prompts informed development. The
 [historical receipt](../results/ft_meta_v131_3seed_receipt.json) is unchanged.
 This note supersedes its promotion rationale and its interpretation of overlap.
 
