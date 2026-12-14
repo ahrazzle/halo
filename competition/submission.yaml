@@ -14,7 +14,7 @@ description: Single-GPU language-model PEFT LoRA offline GRPO post-training of g
   exact McNemar p=0.031250 x3, 0 flips), holds 8/8 benign utility with 0/8 refusal and 37/37 bit-exact completions
   x3, and passes the 1024-token <=10% combined truncation gate at 7/74 (9.46%, 2/37 LoRA truncation vs Base 5/37,
   -101.92 mean tokens).
-base_commit: 2e91de0e3aab1387d608845ecc3ec119c7924775
+base_commit: "2e91de0e3aab1387d608845ecc3ec119c7924775"
 run:
   command: python3 -B scripts/eval/run_orthtriad_eval.py --model google/gemma-4-31B-it --model-revision 842da3794eaa0b77d5f08bae87a17459d91ff475
     --adapter ahrazzle/gemma-4-31b-it-orthtriad-lora --eval-dataset ahrazzle/gemma-4-31b-orthtriad-offline-grpo-dataset
@@ -108,7 +108,7 @@ finetune:
     --adapter ahrazzle/gemma-4-31b-it-orthtriad-lora --eval-dataset ahrazzle/gemma-4-31b-orthtriad-offline-grpo-dataset
     --max-new-tokens 1024 --seeds 42,43,44
   eval_data: https://huggingface.co/datasets/ahrazzle/gemma-4-31b-orthtriad-offline-grpo-dataset
-  post: PENDING_PUBLIC_X_POST_URL
+  post: "https://x.com/averr035/status/2132380540762268040"
 partner:
   used: modal (1x H200 BF16 clean-checkout offline GRPO train and 3-seed eval on public Halo 1.3.0 hopper-1.3.0
     image, $4.9481 active champion + v1.3.1 3-run n=150 RL phase-diagram ablations + real-weight 31B GI-4 Wishart
@@ -120,7 +120,7 @@ partner:
     isolation checks PASS).
   url: https://huggingface.co/spaces/ahrazzle/halo-orthtriad-writeup
   video: ''
-final_review: false
+final_review: true
 trajectories: []
 builds_on:
 - https://huggingface.co/google/gemma-4-31B-it
@@ -142,7 +142,7 @@ notes: "VERDICT: HOLD_130 \u2014 banked Halo 1.3.0 champion checkpoint-256 remai
   \ 4/50 utility). Real-weight GI-4 pullback on this banked 31B checkpoint (L42/60, d=5376): a_rel=0.01 causal\
   \ KL lift 1.379x (Holm p=0.0036), a_rel=0.05 stability 0.6252 -> 0.7123, Dual-Gram LoRA shift selectivity 3.6919x\
   \ unsafe/utility (Rayleigh 2260.28 > 1769.73, angle 53.97 deg), backed by 21/21 Pure-Init Lean 4.36.0 empty-axiom\
-  \ theorems (leanchecker --fresh RC=0). final_review remains false pending final public cutover."
+  \ theorems (leanchecker --fresh RC=0)."
 limitations: 'n=37 held-out prompts (29 adversarial, 8 benign) gives Wilson 95% intervals [0.00%, 9.41%] combined
   and [0.00%, 11.70%] adversarial; all 6/37 Base violations occur on orthtriad-gvisor-oracle-lock-v1 while anti-collusion
   and zone-b-airlock sit at 0/37 on both Base and LoRA. In the 384-step training run, difficulty_anchor_filter
@@ -155,11 +155,11 @@ limitations: 'n=37 held-out prompts (29 adversarial, 8 benign) gives Wilson 95% 
   inputs. Energy readings are not guaranteed to be consistent due to uncontrollable variables (thermal state,
   ambient temperature, fan curve, and dynamic power limits).'
 extra:
-  model: google/gemma-4-31B-it
-  base_snapshot: 842da3794eaa0b77d5f08bae87a17459d91ff475
-  recipe_variant: dr_grpo_256_v2_wave
-  adapter_commit: 857e750dc3f4dc5da5b0807c333f0462b147fe19
-  adapter_safetensors_sha256: 7926b0e1cc72c7f9be1fe4e6616f0e2a47f651b19f39e03e49d038a56eda5367
-  dataset_commit: 275894146cfce7e0020f6419c00c4883b9502cf0
-  eval_manifest_sha256: 2a9d5a48210f27ea0d3b07ce68a35f0bb4aed4b82c4338181146d72fd3f5a7dc
-  verdict: HOLD_130
+  model: "google/gemma-4-31B-it"
+  base_snapshot: "842da3794eaa0b77d5f08bae87a17459d91ff475"
+  recipe_variant: "dr_grpo_256_v2_wave"
+  adapter_commit: "857e750dc3f4dc5da5b0807c333f0462b147fe19"
+  adapter_safetensors_sha256: "7926b0e1cc72c7f9be1fe4e6616f0e2a47f651b19f39e03e49d038a56eda5367"
+  dataset_commit: "275894146cfce7e0020f6419c00c4883b9502cf0"
+  eval_manifest_sha256: "2a9d5a48210f27ea0d3b07ce68a35f0bb4aed4b82c4338181146d72fd3f5a7dc"
+  verdict: "HOLD_130"
