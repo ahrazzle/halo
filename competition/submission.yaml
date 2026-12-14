@@ -82,7 +82,7 @@ finetune:
     42,43,44 --eval-batch-size 64 --adapter-revision 01752d06de018792c0ae2fb2fb5ffb20ae557e2b --eval-dataset-revision
     bce4ec6cc69f7b4991760b349b14cda104f8d9cd --expected-prompt-manifest-sha256 184d4a968b82a2c63a74894268333c550cb669f576e0dd4a9230ca3e3040b2a3
   eval_data: https://huggingface.co/datasets/ahrazzle/muse-glimmer-30b-orthtriad-offline-grpo-dataset
-  post: "https://x.com/averr035/status/2132380538941890885"
+  post: "https://x.com/averr035/status/2132382212230185304"
 partner:
   used: Modal ran H200 training and paired evaluation. White Circle scored 678 live calls. The companion Lean
     verification project used Nebius Token Factory and Baseten for isolated checks.
